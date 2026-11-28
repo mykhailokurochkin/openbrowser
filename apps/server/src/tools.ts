@@ -2,7 +2,15 @@ import * as cheerio from 'cheerio';
 import crypto from 'node:crypto';
 import type { ChatCompletionTool } from 'openai/resources/chat/completions';
 import { appendMemory, saveSkill } from './store.js';
-import type { ClarifyingQuestion, LlmConfig, Space, UiSnapshot } from './types.js';
+import type {
+  CatalogData,
+  ClarifyingQuestion,
+  DashboardData,
+  LlmConfig,
+  PlannerData,
+  Space,
+  UiSnapshot,
+} from './types.js';
 
 export const TOOL_DEFINITIONS: ChatCompletionTool[] = [
   {
@@ -78,24 +86,202 @@ export const TOOL_DEFINITIONS: ChatCompletionTool[] = [
   {
     type: 'function',
     function: {
-      name: 'render_ui',
+      name: 'render_catalog',
       description:
-        'Render or update the rich interactive HTML/Tailwind/JS interface shown on the main OpenBrowser canvas. Always build a polished, multi-site, interactive experience with real product data, filters, comparison/cart drawer, and Lucide icons.',
+        'PREFERRED tool for shopping, food/pizza delivery, laptops, cars, real estate, restaurants, hotels, or comparing products/services across multiple sites. Renders a polished, 100% working interactive React catalog with site switcher tabs, live search, price slider, tag filters, sorting, Quick-View modal, and side-by-side comparison matrix.',
       parameters: {
         type: 'object',
         properties: {
-          title: {
-            type: 'string',
-            description: 'Short title for this interface/app (2-5 words)',
+          title: { type: 'string', description: 'Short app title (e.g. "Піца з доставкою — Київ")' },
+          subtitle: { type: 'string', description: 'Short subtitle mentioning sites compared' },
+          currency: { type: 'string', description: 'Currency symbol, e.g. "₴", "$", "€"' },
+          items: {
+            type: 'array',
+            description: '8 to 16 rich real items across 2–4 real sites',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                title: { type: 'string' },
+                site: { type: 'string', description: 'Store/brand name, e.g. "Domino\'s", "OLX", "Rozetka"' },
+                domain: { type: 'string', description: 'Clean domain for favicon, e.g. "dominos.ua", "olx.ua"' },
+                price: { type: 'number', description: 'Numeric price for filtering & sorting' },
+                priceLabel: { type: 'string', description: 'Optional formatted price string' },
+                image: { type: 'string', description: 'Real image URL if available' },
+                url: { type: 'string', description: 'Direct link to product/menu page' },
+                badge: { type: 'string', description: 'Optional highlight badge like "Топ вибір", "Хіт", "Найкраща ціна"' },
+                rating: { type: 'number', description: 'Optional rating 1-5' },
+                description: { type: 'string', description: 'Short rich description / ingredients / condition' },
+                tags: { type: 'array', items: { type: 'string' }, description: '2-4 filterable tags' },
+                specs: {
+                  type: 'object',
+                  description: 'Key-value specs for Quick-View & Comparison table (e.g. {"RAM": "18 GB", "SSD": "512 GB", "Стан": "Ідеальний"})',
+                  additionalProperties: { type: 'string' },
+                },
+              },
+              required: ['title', 'site', 'domain'],
+            },
           },
-          summary: {
-            type: 'string',
-            description: 'One-sentence summary of what was built or updated in the UI',
+          suggestedActions: {
+            type: 'array',
+            description: '3-4 clickable follow-up AI chips shown at the top',
+            items: {
+              type: 'object',
+              properties: {
+                label: { type: 'string' },
+                prompt: { type: 'string' },
+              },
+              required: ['label', 'prompt'],
+            },
           },
+        },
+        required: ['title', 'items'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'render_dashboard',
+      description:
+        'PREFERRED tool for budget trackers, habit trackers, finance analytics, expense logs, or KPI dashboards. Renders a 100% working interactive React dashboard with KPI cards, category breakdown chart, live filters, and working Add/Toggle/Delete records.',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          subtitle: { type: 'string' },
+          currency: { type: 'string' },
+          metrics: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                label: { type: 'string' },
+                value: { type: 'string' },
+                change: { type: 'string' },
+                tone: { type: 'string', enum: ['indigo', 'emerald', 'amber', 'rose'] },
+              },
+              required: ['label', 'value'],
+            },
+          },
+          records: {
+            type: 'array',
+            description: '6 to 14 realistic records / expenses / habits',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                title: { type: 'string' },
+                category: { type: 'string' },
+                amount: { type: 'number' },
+                type: { type: 'string', enum: ['income', 'expense', 'habit'] },
+                date: { type: 'string' },
+                done: { type: 'boolean' },
+                note: { type: 'string' },
+              },
+              required: ['title', 'category', 'amount'],
+            },
+          },
+          suggestedActions: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                label: { type: 'string' },
+                prompt: { type: 'string' },
+              },
+              required: ['label', 'prompt'],
+            },
+          },
+        },
+        required: ['title', 'records'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'render_planner',
+      description:
+        'PREFERRED tool for trip itineraries, weekend plans, study roadmaps, event schedules, or step-by-step plans. Renders a 100% working interactive React planner with day/phase tabs, progress bar, live budget calculator, and editable checklist.',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          subtitle: { type: 'string' },
+          currency: { type: 'string' },
+          sections: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                title: { type: 'string', description: 'e.g. "День 1 — Приїзд і центр"' },
+                subtitle: { type: 'string' },
+                steps: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      id: { type: 'string' },
+                      time: { type: 'string' },
+                      title: { type: 'string' },
+                      location: { type: 'string' },
+                      cost: { type: 'number' },
+                      notes: { type: 'string' },
+                      url: { type: 'string' },
+                      done: { type: 'boolean' },
+                    },
+                    required: ['title'],
+                  },
+                },
+              },
+              required: ['title', 'steps'],
+            },
+          },
+          checklist: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                text: { type: 'string' },
+                done: { type: 'boolean' },
+              },
+              required: ['text'],
+            },
+          },
+          suggestedActions: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                label: { type: 'string' },
+                prompt: { type: 'string' },
+              },
+              required: ['label', 'prompt'],
+            },
+          },
+        },
+        required: ['title', 'sections'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'render_ui',
+      description:
+        'Custom HTML/Tailwind/Alpine.js sandbox tool ONLY for unique interactive widgets that do not fit render_catalog, render_dashboard, or render_planner (e.g. custom calculators, mini-games, interactive diagrams).',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: 'Short title for this interface/app (2-5 words)' },
+          summary: { type: 'string', description: 'One-sentence summary of what was built or updated in the UI' },
           html: {
             type: 'string',
             description:
-              'Complete HTML body markup (with optional <style> and <script>). Tailwind CSS, Plus Jakarta Sans font, Lucide icons (<i data-lucide="icon-name"></i>), and Chart.js are preloaded in the host iframe. Use window.workspace.sendAction(action, payload) for interactive buttons that talk back to the agent.',
+              'HTML body markup using Tailwind CSS + Alpine.js (x-data, x-model, x-show, @click) + Lucide icons. Use window.workspace.sendAction(action, payload) for AI callbacks.',
           },
         },
         required: ['title', 'summary', 'html'],
@@ -485,6 +671,236 @@ export async function executeTool(
       };
     }
 
+    case 'render_catalog': {
+      const title = String(rawArgs.title || 'Каталог').trim();
+      const rawItems = Array.isArray(rawArgs.items) ? rawArgs.items : [];
+      if (rawItems.length === 0) throw new Error('render_catalog requires at least 1 item');
+
+      const data: CatalogData = {
+        title,
+        subtitle: rawArgs.subtitle ? String(rawArgs.subtitle).trim() : undefined,
+        currency: rawArgs.currency ? String(rawArgs.currency).trim() : '₴',
+        items: rawItems.map((raw, idx) => {
+          const item = raw as Record<string, unknown>;
+          const domain = String(item.domain || '')
+            .replace(/^https?:\/\//, '')
+            .replace(/^www\./, '')
+            .split('/')[0];
+          const priceNum =
+            typeof item.price === 'number'
+              ? item.price
+              : typeof item.price === 'string'
+                ? Number(item.price.replace(/[^\d.]/g, '')) || undefined
+                : undefined;
+          return {
+            id: String(item.id || `item-${idx + 1}`),
+            title: String(item.title || `Варіант ${idx + 1}`),
+            site: String(item.site || domain || 'Сайт'),
+            domain: domain || 'example.com',
+            price: priceNum,
+            priceLabel: item.priceLabel ? String(item.priceLabel) : undefined,
+            image: item.image ? String(item.image) : undefined,
+            url: item.url ? String(item.url) : undefined,
+            badge: item.badge ? String(item.badge) : undefined,
+            rating: typeof item.rating === 'number' ? item.rating : undefined,
+            description: item.description ? String(item.description) : undefined,
+            tags: Array.isArray(item.tags) ? item.tags.map(String) : [],
+            specs:
+              item.specs && typeof item.specs === 'object'
+                ? Object.fromEntries(
+                    Object.entries(item.specs as Record<string, unknown>).map(([k, v]) => [
+                      k,
+                      String(v),
+                    ])
+                  )
+                : {},
+          };
+        }),
+        suggestedActions: Array.isArray(rawArgs.suggestedActions)
+          ? (rawArgs.suggestedActions as Array<Record<string, unknown>>)
+              .map((a) => ({
+                label: String(a.label || ''),
+                action: 'suggested_prompt',
+                prompt: String(a.prompt || a.label || ''),
+              }))
+              .filter((a) => a.label)
+          : undefined,
+      };
+
+      const uniqueSites = new Set(data.items.map((i) => i.site)).size;
+      const summary = `Зібрав ${data.items.length} варіантів із ${uniqueSites} сайтів у «${title}»`;
+      const snapshot: UiSnapshot = {
+        id: crypto.randomUUID(),
+        kind: 'catalog',
+        title,
+        summary,
+        html: '',
+        data,
+        createdAt: new Date().toISOString(),
+      };
+
+      if (ctx.space.activeSnapshotIndex < ctx.space.snapshots.length - 1) {
+        ctx.space.snapshots = ctx.space.snapshots.slice(0, ctx.space.activeSnapshotIndex + 1);
+      }
+      ctx.space.snapshots.push(snapshot);
+      ctx.space.activeSnapshotIndex = ctx.space.snapshots.length - 1;
+      if (ctx.space.title === 'New Space' || ctx.space.snapshots.length === 1) {
+        ctx.space.title = title;
+      }
+      ctx.onUiUpdated(snapshot);
+
+      return {
+        output: JSON.stringify({ ok: true, snapshotId: snapshot.id, itemsCount: data.items.length }),
+        summary,
+      };
+    }
+
+    case 'render_dashboard': {
+      const title = String(rawArgs.title || 'Дашборд').trim();
+      const rawRecords = Array.isArray(rawArgs.records) ? rawArgs.records : [];
+      const data: DashboardData = {
+        title,
+        subtitle: rawArgs.subtitle ? String(rawArgs.subtitle).trim() : undefined,
+        currency: rawArgs.currency ? String(rawArgs.currency).trim() : '₴',
+        metrics: Array.isArray(rawArgs.metrics)
+          ? (rawArgs.metrics as Array<Record<string, unknown>>).map((m) => ({
+              label: String(m.label || ''),
+              value: String(m.value || ''),
+              change: m.change ? String(m.change) : undefined,
+              tone: (['indigo', 'emerald', 'amber', 'rose'].includes(String(m.tone))
+                ? String(m.tone)
+                : 'indigo') as 'indigo' | 'emerald' | 'amber' | 'rose',
+            }))
+          : undefined,
+        records: rawRecords.map((raw, idx) => {
+          const r = raw as Record<string, unknown>;
+          return {
+            id: String(r.id || `rec-${idx + 1}`),
+            title: String(r.title || `Запис ${idx + 1}`),
+            category: String(r.category || 'Інше'),
+            amount: Number(r.amount) || 0,
+            type: (['income', 'expense', 'habit'].includes(String(r.type))
+              ? String(r.type)
+              : 'expense') as 'income' | 'expense' | 'habit',
+            date: r.date ? String(r.date) : undefined,
+            done: Boolean(r.done),
+            note: r.note ? String(r.note) : undefined,
+          };
+        }),
+        suggestedActions: Array.isArray(rawArgs.suggestedActions)
+          ? (rawArgs.suggestedActions as Array<Record<string, unknown>>)
+              .map((a) => ({
+                label: String(a.label || ''),
+                action: 'suggested_prompt',
+                prompt: String(a.prompt || a.label || ''),
+              }))
+              .filter((a) => a.label)
+          : undefined,
+      };
+
+      const summary = `Створив інтерактивний дашборд «${title}» (${data.records.length} записів)`;
+      const snapshot: UiSnapshot = {
+        id: crypto.randomUUID(),
+        kind: 'dashboard',
+        title,
+        summary,
+        html: '',
+        data,
+        createdAt: new Date().toISOString(),
+      };
+
+      if (ctx.space.activeSnapshotIndex < ctx.space.snapshots.length - 1) {
+        ctx.space.snapshots = ctx.space.snapshots.slice(0, ctx.space.activeSnapshotIndex + 1);
+      }
+      ctx.space.snapshots.push(snapshot);
+      ctx.space.activeSnapshotIndex = ctx.space.snapshots.length - 1;
+      if (ctx.space.title === 'New Space' || ctx.space.snapshots.length === 1) {
+        ctx.space.title = title;
+      }
+      ctx.onUiUpdated(snapshot);
+
+      return {
+        output: JSON.stringify({ ok: true, snapshotId: snapshot.id }),
+        summary,
+      };
+    }
+
+    case 'render_planner': {
+      const title = String(rawArgs.title || 'Планувальник').trim();
+      const rawSections = Array.isArray(rawArgs.sections) ? rawArgs.sections : [];
+      if (rawSections.length === 0) throw new Error('render_planner requires at least 1 section');
+
+      const data: PlannerData = {
+        title,
+        subtitle: rawArgs.subtitle ? String(rawArgs.subtitle).trim() : undefined,
+        currency: rawArgs.currency ? String(rawArgs.currency).trim() : '₴',
+        sections: rawSections.map((raw, sIdx) => {
+          const sec = raw as Record<string, unknown>;
+          const rawSteps = Array.isArray(sec.steps) ? sec.steps : [];
+          return {
+            id: String(sec.id || `sec-${sIdx + 1}`),
+            title: String(sec.title || `Етап ${sIdx + 1}`),
+            subtitle: sec.subtitle ? String(sec.subtitle) : undefined,
+            steps: rawSteps.map((st, idx) => {
+              const step = st as Record<string, unknown>;
+              return {
+                id: String(step.id || `step-${sIdx + 1}-${idx + 1}`),
+                time: step.time ? String(step.time) : undefined,
+                title: String(step.title || `Крок ${idx + 1}`),
+                location: step.location ? String(step.location) : undefined,
+                cost: typeof step.cost === 'number' ? step.cost : undefined,
+                notes: step.notes ? String(step.notes) : undefined,
+                url: step.url ? String(step.url) : undefined,
+                done: Boolean(step.done),
+              };
+            }),
+          };
+        }),
+        checklist: Array.isArray(rawArgs.checklist)
+          ? (rawArgs.checklist as Array<Record<string, unknown>>).map((c, idx) => ({
+              id: String(c.id || `chk-${idx + 1}`),
+              text: String(c.text || ''),
+              done: Boolean(c.done),
+            }))
+          : [],
+        suggestedActions: Array.isArray(rawArgs.suggestedActions)
+          ? (rawArgs.suggestedActions as Array<Record<string, unknown>>)
+              .map((a) => ({
+                label: String(a.label || ''),
+                action: 'suggested_prompt',
+                prompt: String(a.prompt || a.label || ''),
+              }))
+              .filter((a) => a.label)
+          : undefined,
+      };
+
+      const summary = `Склав інтерактивний план «${title}» (${data.sections.length} етапів)`;
+      const snapshot: UiSnapshot = {
+        id: crypto.randomUUID(),
+        kind: 'planner',
+        title,
+        summary,
+        html: '',
+        data,
+        createdAt: new Date().toISOString(),
+      };
+
+      if (ctx.space.activeSnapshotIndex < ctx.space.snapshots.length - 1) {
+        ctx.space.snapshots = ctx.space.snapshots.slice(0, ctx.space.activeSnapshotIndex + 1);
+      }
+      ctx.space.snapshots.push(snapshot);
+      ctx.space.activeSnapshotIndex = ctx.space.snapshots.length - 1;
+      if (ctx.space.title === 'New Space' || ctx.space.snapshots.length === 1) {
+        ctx.space.title = title;
+      }
+      ctx.onUiUpdated(snapshot);
+
+      return {
+        output: JSON.stringify({ ok: true, snapshotId: snapshot.id }),
+        summary,
+      };
+    }
+
     case 'render_ui': {
       const title = String(rawArgs.title || 'OpenBrowser App').trim();
       const summary = String(rawArgs.summary || 'Updated workspace UI').trim();
@@ -497,6 +913,7 @@ export async function executeTool(
 
       const snapshot: UiSnapshot = {
         id: crypto.randomUUID(),
+        kind: 'html',
         title,
         summary,
         html,

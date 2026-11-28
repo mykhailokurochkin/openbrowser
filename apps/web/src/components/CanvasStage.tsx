@@ -17,7 +17,10 @@ import {
   Undo2,
   Wrench,
 } from 'lucide-react';
-import type { Space, ToolEvent } from '../types';
+import type { CatalogData, DashboardData, PlannerData, Space, ToolEvent } from '../types';
+import { CatalogView } from './views/CatalogView';
+import { DashboardView } from './views/DashboardView';
+import { PlannerView } from './views/PlannerView';
 
 interface CanvasStageProps {
   space: Space;
@@ -63,6 +66,7 @@ function buildIframeDocument(rawHtml: string): string {
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
 <script src="https://cdn.tailwindcss.com"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 <script src="https://unpkg.com/lucide@latest"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
 <script>
@@ -447,7 +451,11 @@ export function CanvasStage({
           </div>
         ) : viewMode === 'code' ? (
           <pre className="h-full w-full overflow-auto p-5 text-xs font-mono text-zinc-300 bg-zinc-950 leading-relaxed">
-            <code>{activeSnapshot.html}</code>
+            <code>
+              {activeSnapshot.kind && activeSnapshot.kind !== 'html' && activeSnapshot.data
+                ? JSON.stringify(activeSnapshot.data, null, 2)
+                : activeSnapshot.html}
+            </code>
           </pre>
         ) : (
           <div
@@ -457,13 +465,34 @@ export function CanvasStage({
                 : 'w-full'
             }`}
           >
-            <iframe
-              key={`${activeSnapshot.id}-${reloadNonce}`}
-              title={activeSnapshot.title}
-              srcDoc={srcDoc}
-              sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
-              className="w-full h-full border-0 bg-zinc-950"
-            />
+            {activeSnapshot.kind === 'catalog' && activeSnapshot.data ? (
+              <CatalogView
+                key={`${activeSnapshot.id}-${reloadNonce}`}
+                data={activeSnapshot.data as CatalogData}
+                onSendAction={onSendAction}
+                onPrompt={onStarterPrompt}
+              />
+            ) : activeSnapshot.kind === 'dashboard' && activeSnapshot.data ? (
+              <DashboardView
+                key={`${activeSnapshot.id}-${reloadNonce}`}
+                data={activeSnapshot.data as DashboardData}
+                onPrompt={onStarterPrompt}
+              />
+            ) : activeSnapshot.kind === 'planner' && activeSnapshot.data ? (
+              <PlannerView
+                key={`${activeSnapshot.id}-${reloadNonce}`}
+                data={activeSnapshot.data as PlannerData}
+                onPrompt={onStarterPrompt}
+              />
+            ) : (
+              <iframe
+                key={`${activeSnapshot.id}-${reloadNonce}`}
+                title={activeSnapshot.title}
+                srcDoc={srcDoc}
+                sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
+                className="w-full h-full border-0 bg-zinc-950"
+              />
+            )}
           </div>
         )}
       </div>

@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/types.ts","./src/components/canvasstage.tsx","./src/components/memorymodal.tsx"],"version":"5.9.3"}
+{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/types.ts","./src/components/canvasstage.tsx","./src/components/memorymodal.tsx","./src/components/views/catalogview.tsx","./src/components/views/dashboardview.tsx","./src/components/views/plannerview.tsx"],"version":"5.9.3"}

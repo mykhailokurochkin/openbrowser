@@ -48,7 +48,10 @@ function ToolBadge({ event }: { event: ToolEvent }) {
       <Search className="w-3 h-3 text-emerald-400" />
     ) : event.name === 'fetch_page' ? (
       <Globe className="w-3 h-3 text-sky-400" />
-    ) : event.name === 'render_ui' ? (
+    ) : event.name === 'render_ui' ||
+      event.name === 'render_catalog' ||
+      event.name === 'render_dashboard' ||
+      event.name === 'render_planner' ? (
       <Sparkles className="w-3 h-3 text-indigo-400" />
     ) : (
       <CheckCircle2 className="w-3 h-3 text-emerald-400" />
@@ -60,11 +63,17 @@ function ToolBadge({ event }: { event: ToolEvent }) {
       ? `Шукаю: ${String(event.args?.query || '')}`
       : event.name === 'fetch_page'
         ? `Читаю: ${String(event.args?.url || '')}`
-        : event.name === 'render_ui'
-          ? `Будую UI: ${String(event.args?.title || '...')}`
-          : event.name === 'ask_user'
-            ? 'Уточнюю деталі...'
-            : event.name);
+        : event.name === 'render_catalog'
+          ? `Будую каталог: ${String(event.args?.title || '...')}`
+          : event.name === 'render_dashboard'
+            ? `Будую дашборд: ${String(event.args?.title || '...')}`
+            : event.name === 'render_planner'
+              ? `Будую план: ${String(event.args?.title || '...')}`
+              : event.name === 'render_ui'
+                ? `Будую UI: ${String(event.args?.title || '...')}`
+                : event.name === 'ask_user'
+                  ? 'Уточнюю деталі...'
+                  : event.name);
 
   return (
     <div className="flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300">

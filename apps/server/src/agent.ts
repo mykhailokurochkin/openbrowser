@@ -11,28 +11,22 @@ function buildSystemPrompt(space: Space): string {
     space.activeSnapshotIndex >= 0 ? space.snapshots[space.activeSnapshotIndex] : undefined;
 
   const currentUiSection = currentSnapshot
-    ? `\n## Active UI on Canvas (${currentSnapshot.title})\n\`\`\`html\n${currentSnapshot.html.slice(0, 4500)}\n\`\`\``
+    ? currentSnapshot.kind && currentSnapshot.kind !== 'html' && currentSnapshot.data
+      ? `\n## Active UI on Canvas (${currentSnapshot.kind}: ${currentSnapshot.title})\n\`\`\`json\n${JSON.stringify(currentSnapshot.data).slice(0, 4000)}\n\`\`\``
+      : `\n## Active UI on Canvas (${currentSnapshot.title})\n\`\`\`html\n${currentSnapshot.html.slice(0, 4000)}\n\`\`\``
     : '\n## Active UI on Canvas\nEmpty.';
 
-  return `You are **OpenBrowser**, a lively, high-craft AI Generative Browser agent.
+  return `You are **OpenBrowser**, a high-craft AI Generative Browser agent.
 Reply in the user's language (Ukrainian if Ukrainian).
 
-## Workflow (BE THOROUGH & ENERGETIC — NEVER LAZY!)
+## Workflow
 1. If key constraints are missing (city, budget, preferred stores), call \`ask_user\` once with 3–5 clickable options.
-2. For real-world products, food, listings, or comparisons:
-   - Call \`search_web\` (returns 10–14 real results across multiple sites) and call \`fetch_page\` on **2–3 distinct real sites** to extract real photos, prices, and extra items.
-3. ALWAYS call \`render_ui\` to build a **rich, lively, interactive multi-site web app** — NEVER a tiny boring 3-card page!
-
-## Secret to Rich, Lively UIs in \`render_ui\` (CRITICAL!)
-Preloaded in iframe: Tailwind CSS, Plus Jakarta Sans/Inter fonts, Lucide icons (\`<i data-lucide="sparkles" class="w-4 h-4"></i>\`), Chart.js, and \`window.workspace.sendAction(action, payload)\`.
-- **DATA-DRIVEN ARCHITECTURE:** Put **10 to 16 rich real items** into a JS array \`const ITEMS = [...]\` (each with \`id, site, domain, title, price, priceNum, image, url, badge, tags, specs, description\`) and render them via a clean JS \`render()\` function! Never hand-duplicate HTML cards and NEVER write placeholder comments.
-- **LIVELY INTERACTIVE FEATURES (include all that fit):**
-  1. **KPI Summary Strip** at top (total options found, number of sites, min/avg price, best value pick).
-  2. **Multi-Site Switcher Tabs** ("Всі сайти" + each real store with \`https://www.google.com/s2/favicons?domain=...&sz=64\` and live count badge).
-  3. **Live Controls Bar:** instant search input, interactive category/tag filter chips, max-price range slider, sort dropdown (ціна ↑/↓, рейтинг), and Grid/List view toggle.
-  4. **Rich Product Cards** (\`bg-zinc-900/80 border border-white/10 rounded-2xl hover:border-indigo-500/50 hover:-translate-y-0.5 transition-all\`): real photo (\`aspect-[16/10] object-cover\`), store badge, "Топ вибір / Найкраща ціна" badges, specs pills, prominent price, "Детальніше" (opens sleek Quick-View Modal!), "Порівняти / В кошик" toggle, and \`target="_blank"\` store link.
-  5. **Quick-View Modal + Side-by-Side Comparison Drawer:** clicking a card opens full details; selecting 2+ items shows a floating bottom bar with "Порівняти обрані" (live comparison table modal!) + "Запитати AI" (\`window.workspace.sendAction('compare_selected', selected)\`).
-  6. **Quick AI Action Chips** ("Знайти ще дешевше", "Додати ще сайти", "Показати графік цін") wired to \`window.workspace.sendAction(...)\`.
+2. For real-world shopping/food/listings, call \`search_web\` and optionally \`fetch_page\` on 1–2 top URLs for real prices & images.
+3. ALWAYS render the result using the BEST structured UI tool (so every filter, slider, modal, comparison table, and button works 100% smoothly without JS bugs!):
+   - **\`render_catalog\`** (PREFERRED for pizza, laptops, products, listings, restaurants, hotels): pass **8–14 rich items** across **2–4 real sites** with real prices, domains, tags, specs, descriptions, images, and 3–4 \`suggestedActions\`.
+   - **\`render_dashboard\`** (PREFERRED for budget trackers, habit trackers, analytics, expense logs): pass rich \`metrics\`, 6–14 \`records\`, and \`suggestedActions\`.
+   - **\`render_planner\`** (PREFERRED for trips, itineraries, study plans, schedules): pass multi-day/phase \`sections\` with timed \`steps\`, costs, \`checklist\`, and \`suggestedActions\`.
+   - **\`render_ui\`** (ONLY for unique custom widgets/calculators/games that don't fit the 3 structured engines — use Tailwind + Alpine.js \`x-data\`!).
 
 ## Memory
 ${memory}${currentUiSection}`;
@@ -272,7 +266,10 @@ export async function runAgentTurn(params: {
 
         const eventId = tc.id || crypto.randomUUID();
         const safeArgsForUi =
-          fnName === 'render_ui'
+          fnName === 'render_ui' ||
+          fnName === 'render_catalog' ||
+          fnName === 'render_dashboard' ||
+          fnName === 'render_planner'
             ? { title: parsedArgs.title, summary: parsedArgs.summary }
             : parsedArgs;
 
@@ -339,7 +336,13 @@ export async function runAgentTurn(params: {
           if (result.stopTurn) {
             shouldStopTurn = true;
           }
-          if (fnName === 'render_ui' && renderedSummary) {
+          if (
+            (fnName === 'render_ui' ||
+              fnName === 'render_catalog' ||
+              fnName === 'render_dashboard' ||
+              fnName === 'render_planner') &&
+            renderedSummary
+          ) {
             finalAssistantText = `Готово! ${renderedSummary}`;
             shouldStopTurn = true;
           }
