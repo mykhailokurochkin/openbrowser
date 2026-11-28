@@ -185,6 +185,7 @@ export async function runAgentTurn(params: {
           }
           space.snapshots.push(snapshot);
           space.activeSnapshotIndex = space.snapshots.length - 1;
+          didRenderUi = true;
           saveSpace(space);
           await emit({
             type: 'ui_updated',
@@ -196,18 +197,27 @@ export async function runAgentTurn(params: {
           finalAssistantText =
             contentText.replace(/```html\s*\n[\s\S]*?```/i, '').trim() ||
             'Готово! Інтерфейс оновлено на сцені.';
-        } else {
-          finalAssistantText = contentText || 'Готово! Інтерфейс оновлено.';
+          await emit({ type: 'text_delta', content: finalAssistantText });
+          break;
         }
+
+        // If model stopped empty after tool calls without rendering UI, nudge it to call render_ui!
+        if (!contentText.trim() && !didRenderUi && toolEvents.length > 0 && step < MAX_STEPS - 1) {
+          messages.push({
+            role: 'user',
+            content:
+              'You gathered the data. Now immediately call the render_ui tool with the complete, rich, interactive HTML interface.',
+          });
+          continue;
+        }
+
+        finalAssistantText = contentText || (didRenderUi ? 'Готово! Інтерфейс оновлено.' : 'Не вдалося згенерувати відповідь, спробуй ще раз.');
         await emit({ type: 'text_delta', content: finalAssistantText });
         break;
       }
 
-      messages.push({
-        role: 'assistant',
-        content: contentText || null,
-        tool_calls: toolCalls,
-      });
+      // Preserve full assistant message (including Gemini 3 thought_signature metadata)
+      messages.push(assistantMsg as ChatCompletionMessageParam);
 
       let shouldStopTurn = false;
 
