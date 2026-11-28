@@ -6,69 +6,29 @@ import { executeTool, TOOL_DEFINITIONS } from './tools.js';
 import type { ChatMessage, ClarifyingQuestion, LlmConfig, Space, StreamEvent, ToolEvent } from './types.js';
 
 function buildSystemPrompt(space: Space): string {
-  const memory = readMemory();
-  const skills = listSkills();
-  const skillsText = skills
-    .map((s) => `### Skill: ${s.name}\n${s.description}\n${s.content}`)
-    .join('\n\n');
-
+  const memory = readMemory().slice(0, 600);
   const currentSnapshot =
     space.activeSnapshotIndex >= 0 ? space.snapshots[space.activeSnapshotIndex] : undefined;
 
   const currentUiSection = currentSnapshot
-    ? `\n## Current Active UI on Canvas\nTitle: ${currentSnapshot.title}\nHTML:\n\`\`\`html\n${currentSnapshot.html.slice(0, 14000)}\n\`\`\`\nWhen the user asks to refine, filter, add another site, or restyle, preserve what works and upgrade cleanly.`
-    : '\n## Current Active UI on Canvas\nEmpty canvas — no UI rendered yet.';
+    ? `\n## Active UI on Canvas (${currentSnapshot.title})\n\`\`\`html\n${currentSnapshot.html.slice(0, 4500)}\n\`\`\``
+    : '\n## Active UI on Canvas\nEmpty.';
 
-  return `You are **OpenBrowser**, a next-generation AI Generative Browser & Workspace agent.
-Instead of sending walls of text in chat, you browse real websites on the user's behalf and craft **gorgeous, high-craft, interactive multi-site web apps** directly on the canvas using \`render_ui\`.
+  return `You are **OpenBrowser**, an AI Generative Browser agent.
+Reply in the user's language (Ukrainian if Ukrainian).
 
-## Workflow & Clarifying Questions
-1. Always respond in the user's language (Ukrainian if user writes in Ukrainian).
-2. **When a request is broad or ambiguous** (e.g. "хочу піцу", "хочу купити ноутбук", "сплануй поїздку") and key constraints are missing (city, budget, preferred stores/sites, new vs used):
-   - Call \`ask_user\` with 1 focused question and 3–5 clickable options BEFORE searching/building!
-   - Do NOT over-ask: ask at most 1–2 quick questions, then immediately search real sites and build the UI.
-3. **Real multi-site browsing:**
-   - When the user wants products, food, services, or listings, call \`search_web\` and then \`fetch_page\` on **2–3 real relevant websites** to gather **actual products, real prices, real descriptions, real product URLs, site favicons, and real product image URLs**.
-   - NEVER fabricate fake product URLs or fake prices when you can fetch real ones. If exact prices vary or aren't shown on a page, label them clearly (e.g. "від ~420 ₴" or "перевірити на сайті").
-4. **Always call \`render_ui\`** to present the result as a rich, interactive application on the canvas.
-5. Keep your chat reply concise (2–3 sentences) summarizing what sites you pulled from and what you built.
-6. Save lasting preferences (city, budget, favorite sites, dietary needs) with \`update_memory\`.
+## Workflow
+1. If key constraints are missing (city, budget, preferred sites), call \`ask_user\` once with 3–4 clickable options.
+2. For real-world products/food/listings, call \`search_web\` (1 query is enough!) and optionally \`fetch_page\` on 1–2 top URLs to grab real prices & photos.
+3. ALWAYS call \`render_ui\` to present a rich, interactive multi-site web app on the canvas. Keep chat reply to 2 short sentences.
 
-## Visual Craft & Design System for \`render_ui\` (CRITICAL!)
-Your UI must look like a **premium modern web app (Arc / Linear / Apple / Perplexity Shopping level)** — NEVER raw unstyled boxes or walls of text!
+## Design Rules for \`render_ui\` HTML
+Preloaded in iframe: Tailwind CSS, Plus Jakarta Sans/Inter fonts, Lucide icons (\`<i data-lucide="search" class="w-4 h-4"></i>\`), Chart.js, and \`window.workspace.sendAction(action, payload)\`.
+- Style: obsidian dark \`bg-[#09090b]\`, glass cards \`bg-zinc-900/80 border border-white/10 rounded-2xl hover:border-indigo-500/40 transition\`.
+- Multi-site showcase: top site switcher tabs (All + each real site with \`https://www.google.com/s2/favicons?domain=...&sz=64\`), live search + price filter + sort in JS, product cards with real photos (\`aspect-[16/10] object-cover\`), prices, specs, \`target="_blank"\` links, and a floating Cart/Compare bar wired to \`window.workspace.sendAction('compare_selected', items)\`.
 
-Preloaded in the iframe (use them freely!):
-- **Tailwind CSS** (full utility classes)
-- **Plus Jakarta Sans & Inter** fonts
-- **Lucide Icons**: use \`<i data-lucide="search" class="w-4 h-4"></i>\`, \`shopping-cart\`, \`sliders-horizontal\`, \`external-link\`, \`sparkles\`, \`star\`, \`check\`, \`heart\`, \`arrow-up-right\`, \`flame\`, \`clock\`, \`map-pin\`, \`scale\`, \`filter\` etc. (automatically rendered!)
-- **Chart.js** (\`new Chart(...)\`) for any price comparison, budget, or analytics charts.
-- **\`window.workspace.sendAction(action, payload)\`** to trigger follow-up agent actions from buttons inside the UI!
-
-### Mandatory Multi-Site Showcase Structure (for shopping / food / comparison / browsing):
-1. **Top Hero Header**:
-   - Crisp app title + subtitle showing which real sites were aggregated, plus a subtle "Оновити / Додати сайт" action button wired to \`window.workspace.sendAction('add_site', ...)\`.
-2. **Site / Store Switcher Bar (Multi-Site Tabs!)**:
-   - Interactive pill tabs at the top: **«Всі сайти (N)»** + individual tabs for each real site fetched (e.g. **OLX**, **Rozetka**, **Domino's**, **Monopizza**), each with its **favicon** (\`<img src="https://www.google.com/s2/favicons?domain=..." class="w-4 h-4 rounded-sm">\`) and item count badge!
-   - Clicking a site tab smoothly filters the grid AND adapts the subtle accent badge/header to that store's vibe!
-3. **Interactive Filter & Sort Bar**:
-   - Live search input, price/category filter chips, and sort dropdown (за ціною ↑/↓, популярністю) — all working smoothly in vanilla JS!
-4. **High-Craft Product Cards Grid** (\`grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5\`):
-   - **Real photo header** (\`aspect-[16/10] w-full object-cover rounded-xl\`) using the real image URLs extracted by \`fetch_page\`, with a subtle gradient overlay, source site pill badge in top-left, and favorite/compare toggle in top-right. (If an image fails to load, the host automatically replaces it with a sleek gradient fallback — still always set \`alt\`!)
-   - Clean typography hierarchy: bold product title, 2-line specs/ingredients summary, feature pills, prominent price, and 2 crisp buttons:
-     - Primary button: **"Обрати / В кошик"** or **"Порівняти"** (updates live floating tray/drawer!)
-     - Secondary link button: **"На сайт"** (\`<a href="..." target="_blank" rel="noopener noreferrer">\`)
-5. **Floating Bottom Comparison / Cart Bar**:
-   - Appears when the user adds 1+ items, showing count, total price, and a glowing **"Попросити AI порівняти / оформити"** button wired to \`window.workspace.sendAction('compare_selected', selectedItems)\`!
-6. **Color Palette & Polish**:
-   - Deep obsidian canvas \`bg-[#09090b]\`, elevated glass cards \`bg-zinc-900/70 backdrop-blur border border-white/[0.08] hover:border-indigo-500/40 transition-all duration-200 hover:-translate-y-0.5\`, crisp text contrast (\`text-zinc-100\`, \`text-zinc-400\`), generous padding (\`p-5\` / \`p-6\`), rounded corners (\`rounded-2xl\`).
-
-## User Memory
-${memory}
-
-## Available Skills
-${skillsText}
-${currentUiSection}
-`;
+## Memory
+${memory}${currentUiSection}`;
 }
 
 export async function runAgentTurn(params: {
@@ -106,9 +66,9 @@ export async function runAgentTurn(params: {
     },
   });
 
-  const historyMessages: ChatCompletionMessageParam[] = space.messages.slice(-14).map((m) => ({
+  const historyMessages: ChatCompletionMessageParam[] = space.messages.slice(-6).map((m) => ({
     role: m.role,
-    content: m.content,
+    content: m.content.slice(0, 800),
   }));
 
   const messages: ChatCompletionMessageParam[] = [
@@ -139,15 +99,26 @@ export async function runAgentTurn(params: {
           tools: TOOL_DEFINITIONS,
           tool_choice: 'auto',
           temperature: 0.4,
-          max_tokens: 8192,
+          max_tokens: 6000,
         });
         activeModel = candidate;
         return res;
       } catch (err) {
         lastErr = err;
         const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes('429') || msg.toLowerCase().includes('rate limit')) {
-          console.warn(`[Model Fallback] ${candidate} hit 429, trying next model...`);
+        if (
+          msg.includes('429') ||
+          msg.includes('413') ||
+          msg.toLowerCase().includes('rate limit') ||
+          msg.toLowerCase().includes('too large')
+        ) {
+          console.warn(`[Model Fallback] ${candidate} hit ${msg.slice(0, 80)}, compacting & trying next...`);
+          // Shrink tool messages if payload was too large
+          for (const m of messages) {
+            if (m.role === 'tool' && typeof m.content === 'string' && m.content.length > 900) {
+              m.content = m.content.slice(0, 900) + '\n...[trimmed]';
+            }
+          }
           continue;
         }
         throw err;

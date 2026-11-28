@@ -165,19 +165,20 @@ async function searchWithGroqBrowser(
         },
         body: JSON.stringify({
           model,
-          max_tokens: 1600,
+          max_tokens: 1200,
           temperature: 0.1,
+          reasoning_effort: 'low',
           messages: [
             {
               role: 'user',
               content: `Search the live web for: "${query}".
-Return ONLY a valid JSON array (no markdown fences, no extra text) of 5 to 7 real, currently available results from different real websites:
-[{"title": "...", "url": "https://...", "domain": "example.com", "price": "optional price string", "snippet": "concise real details/specs/price"}]`,
+Return ONLY a valid JSON array (no markdown fences, no extra text) of 5 real results from different websites:
+[{"title":"...","url":"https://...","domain":"example.com","price":"optional","snippet":"short specs/price"}]`,
             },
           ],
           tools: [{ type: 'browser_search' }],
         }),
-        signal: AbortSignal.timeout(35000),
+        signal: AbortSignal.timeout(45000),
       });
 
       if (!res.ok) {
@@ -364,7 +365,7 @@ async function fetchPage(url: string): Promise<{
     }
 
     $('img').each((_, el) => {
-      if (images.length >= 16) return;
+      if (images.length >= 6) return;
       const src =
         $(el).attr('src') ||
         $(el).attr('data-src') ||
@@ -376,17 +377,17 @@ async function fetchPage(url: string): Promise<{
       seenImgs.add(resolved);
       images.push({
         url: resolved,
-        alt: ($(el).attr('alt') || '').trim().slice(0, 80),
+        alt: ($(el).attr('alt') || '').trim().slice(0, 60),
       });
     });
 
     $('script, style, noscript, svg, iframe').remove();
-    fallbackBodyText = $('body').text().replace(/\s+/g, ' ').trim().slice(0, 6000);
+    fallbackBodyText = $('body').text().replace(/\s+/g, ' ').trim().slice(0, 1800);
   }
 
   let markdown =
     jinaResult.status === 'fulfilled' && jinaResult.value.trim().length > 100
-      ? jinaResult.value.slice(0, 6500)
+      ? jinaResult.value.slice(0, 1800)
       : fallbackBodyText;
 
   if (!markdown) {
@@ -394,15 +395,15 @@ async function fetchPage(url: string): Promise<{
   }
 
   // Also capture markdown image links if HTML didn't yield enough (e.g. JS-rendered SPA)
-  if (images.length < 6) {
+  if (images.length < 4) {
     const mdImgRegex = /!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g;
     const seen = new Set(images.map((i) => i.url));
     let match: RegExpExecArray | null;
-    while ((match = mdImgRegex.exec(markdown)) !== null && images.length < 16) {
+    while ((match = mdImgRegex.exec(markdown)) !== null && images.length < 6) {
       const imgUrl = match[2];
       if (!seen.has(imgUrl) && !/\.(svg|ico)(\?|$)/i.test(imgUrl)) {
         seen.add(imgUrl);
-        images.push({ url: imgUrl, alt: match[1].slice(0, 80) });
+        images.push({ url: imgUrl, alt: match[1].slice(0, 60) });
       }
     }
   }
