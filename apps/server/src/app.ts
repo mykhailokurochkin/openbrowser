@@ -38,7 +38,7 @@ const PROVIDER_DEFAULTS: Record<ProviderId, { baseUrl: string; model: string }> 
   },
   openrouter: {
     baseUrl: 'https://openrouter.ai/api/v1',
-    model: 'openrouter/free',
+    model: 'nvidia/nemotron-3.5-lightning:free',
   },
 };
 

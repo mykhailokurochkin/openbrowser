@@ -84,10 +84,10 @@ export async function runAgentTurn(params: {
   let activeModel = llmConfig.model;
   const GROQ_FALLBACK_MODELS = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'];
   const OPENROUTER_FALLBACK_MODELS = [
-    'openrouter/free',
+    'nvidia/nemotron-3.5-lightning:free',
     'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'nvidia/nemotron-3.5-super-vl:free',
     'google/gemma-4-31b-it:free',
-    'google/gemma-4-26b-a4b-it:free',
   ];
   const MAX_STEPS = 6;
 
