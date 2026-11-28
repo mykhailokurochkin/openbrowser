@@ -3,3 +3,5 @@ dist/
 .env
 data/spaces.json
 .DS_Store
+.vercel
+.env*

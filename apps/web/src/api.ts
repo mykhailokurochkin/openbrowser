@@ -75,6 +75,25 @@ export async function streamChat(params: {
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let receivedTerminalEvent = false;
+
+  const processChunk = (chunk: string) => {
+    const dataLines = chunk
+      .split('\n')
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice(5).trim());
+    if (dataLines.length === 0) return;
+
+    try {
+      const parsed = JSON.parse(dataLines.join('\n')) as StreamEvent;
+      if (parsed.type === 'done' || parsed.type === 'error') {
+        receivedTerminalEvent = true;
+      }
+      params.onEvent(parsed);
+    } catch {
+      // ignore malformed chunk
+    }
+  };
 
   while (true) {
     const { done, value } = await reader.read();
@@ -83,20 +102,19 @@ export async function streamChat(params: {
 
     const chunks = buffer.split('\n\n');
     buffer = chunks.pop() || '';
-
     for (const chunk of chunks) {
-      const dataLines = chunk
-        .split('\n')
-        .filter((line) => line.startsWith('data:'))
-        .map((line) => line.slice(5).trim());
-      if (dataLines.length === 0) continue;
-
-      try {
-        const parsed = JSON.parse(dataLines.join('\n')) as StreamEvent;
-        params.onEvent(parsed);
-      } catch {
-        // ignore malformed chunk
-      }
+      processChunk(chunk);
     }
+  }
+
+  if (buffer.trim()) {
+    processChunk(buffer);
+  }
+
+  if (!receivedTerminalEvent) {
+    params.onEvent({
+      type: 'error',
+      message: 'Сервер закрив зʼєднання без відповіді. Перевір модель або API-ключ у Налаштуваннях.',
+    });
   }
 }

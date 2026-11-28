@@ -86,8 +86,20 @@ app.patch('/api/spaces/:id/snapshot', async (c) => {
 });
 
 app.post('/api/spaces/:id/chat', async (c) => {
-  const space = getSpace(c.req.param('id'));
-  if (!space) return c.json({ error: 'Space not found' }, 404);
+  const spaceId = c.req.param('id');
+  let space = getSpace(spaceId);
+  if (!space) {
+    const now = new Date().toISOString();
+    space = saveSpace({
+      id: spaceId,
+      title: 'New Space',
+      messages: [],
+      snapshots: [],
+      activeSnapshotIndex: -1,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
 
   const body = await c.req.json().catch(() => ({}));
   const userMessage = typeof body.message === 'string' ? body.message.trim() : '';
@@ -108,8 +120,8 @@ app.post('/api/spaces/:id/chat', async (c) => {
       space,
       userMessage,
       llmConfig,
-      emit: (event) => {
-        void stream.writeSSE({
+      emit: async (event) => {
+        await stream.writeSSE({
           event: event.type,
           data: JSON.stringify(event),
         });

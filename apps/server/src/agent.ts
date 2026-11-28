@@ -51,12 +51,12 @@ export async function runAgentTurn(params: {
   space: Space;
   userMessage: string;
   llmConfig: LlmConfig;
-  emit: (event: StreamEvent) => void;
+  emit: (event: StreamEvent) => Promise<void> | void;
 }): Promise<void> {
   const { space, userMessage, llmConfig, emit } = params;
 
   if (!llmConfig.apiKey) {
-    emit({
+    await emit({
       type: 'error',
       message:
         'Не задано API ключ. Відкрий Settings (зліва внизу) і встав ключ OpenRouter або Groq (або додай LLM_API_KEY у .env).',
@@ -118,7 +118,7 @@ export async function runAgentTurn(params: {
 
       if (toolCalls.length === 0) {
         finalAssistantText = contentText || 'Готово! Інтерфейс оновлено.';
-        emit({ type: 'text_delta', content: finalAssistantText });
+        await emit({ type: 'text_delta', content: finalAssistantText });
         break;
       }
 
@@ -145,14 +145,15 @@ export async function runAgentTurn(params: {
             ? { title: parsedArgs.title, summary: parsedArgs.summary }
             : parsedArgs;
 
-        emit({ type: 'tool_start', id: eventId, name: fnName, args: safeArgsForUi });
+        await emit({ type: 'tool_start', id: eventId, name: fnName, args: safeArgsForUi });
 
         try {
+          const uiSnapshotsToEmit: Array<Parameters<typeof emit>[0]> = [];
           const result = await executeTool(fnName, parsedArgs, {
             space,
             onUiUpdated: (snapshot) => {
               saveSpace(space);
-              emit({
+              uiSnapshotsToEmit.push({
                 type: 'ui_updated',
                 snapshot,
                 activeSnapshotIndex: space.activeSnapshotIndex,
@@ -162,6 +163,10 @@ export async function runAgentTurn(params: {
             },
           });
 
+          for (const ev of uiSnapshotsToEmit) {
+            await emit(ev);
+          }
+
           toolEvents.push({
             id: eventId,
             name: fnName,
@@ -169,7 +174,7 @@ export async function runAgentTurn(params: {
             status: 'done',
             summary: result.summary,
           });
-          emit({
+          await emit({
             type: 'tool_end',
             id: eventId,
             name: fnName,
@@ -191,7 +196,7 @@ export async function runAgentTurn(params: {
             status: 'error',
             summary: errMsg,
           });
-          emit({
+          await emit({
             type: 'tool_end',
             id: eventId,
             name: fnName,
@@ -210,7 +215,7 @@ export async function runAgentTurn(params: {
 
     if (!finalAssistantText) {
       finalAssistantText = 'Готово! Перевір оновлений інтерфейс на сцені.';
-      emit({ type: 'text_delta', content: finalAssistantText });
+      await emit({ type: 'text_delta', content: finalAssistantText });
     }
 
     const savedAssistantMsg: ChatMessage = {
@@ -224,9 +229,10 @@ export async function runAgentTurn(params: {
     space.messages.push(savedAssistantMsg);
     saveSpace(space);
 
-    emit({ type: 'done', message: savedAssistantMsg });
+    await emit({ type: 'done', message: savedAssistantMsg });
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);
-    emit({ type: 'error', message: errMsg });
+    console.error('[Agent Error]', errMsg);
+    await emit({ type: 'error', message: errMsg });
   }
 }
