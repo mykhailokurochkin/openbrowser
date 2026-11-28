@@ -67,7 +67,9 @@ function ToolBadge({ event }: { event: ToolEvent }) {
         ? `Читаю: ${String(event.args?.url || '')}`
         : event.name === 'render_ui'
           ? `Будую UI: ${String(event.args?.title || '...')}`
-          : event.name);
+          : event.name === 'ask_user'
+            ? 'Уточнюю деталі...'
+            : event.name);
 
   return (
     <div className="flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300">
@@ -209,14 +211,15 @@ export default function App() {
                 prev.map((s) => {
                   if (s.id !== activeSpaceId) return s;
                   const baseSnapshots =
-                    s.activeSnapshotIndex < s.snapshots.length - 1
+                    s.activeSnapshotIndex >= 0 && s.activeSnapshotIndex < s.snapshots.length - 1
                       ? s.snapshots.slice(0, s.activeSnapshotIndex + 1)
                       : s.snapshots;
+                  const nextSnapshots = [...baseSnapshots, event.snapshot];
                   return {
                     ...s,
                     title: event.spaceTitle,
-                    snapshots: [...baseSnapshots, event.snapshot],
-                    activeSnapshotIndex: event.activeSnapshotIndex,
+                    snapshots: nextSnapshots,
+                    activeSnapshotIndex: nextSnapshots.length - 1,
                   };
                 })
               );
@@ -338,6 +341,7 @@ export default function App() {
         <CanvasStage
           space={activeSpace}
           isStreaming={isStreaming}
+          liveToolEvents={liveToolEvents}
           chatOpen={chatOpen}
           onToggleChat={() => setChatOpen((o) => !o)}
           onSelectSnapshot={handleSelectSnapshot}
@@ -377,31 +381,59 @@ export default function App() {
               </div>
             )}
 
-            {activeSpace?.messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={`flex flex-col gap-1.5 ${
-                  msg.role === 'user' ? 'items-end' : 'items-start'
-                }`}
-              >
-                {msg.toolEvents && msg.toolEvents.length > 0 && (
-                  <div className="w-full space-y-1 mb-0.5">
-                    {msg.toolEvents.map((ev) => (
-                      <ToolBadge key={ev.id} event={ev} />
-                    ))}
-                  </div>
-                )}
+            {activeSpace?.messages.map((msg, msgIndex) => {
+              const isLatestAssistant =
+                msg.role === 'assistant' && msgIndex === activeSpace.messages.length - 1;
+              return (
                 <div
-                  className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
-                    msg.role === 'user'
-                      ? 'bg-indigo-600 text-white rounded-br-sm'
-                      : 'bg-zinc-900 border border-zinc-800 text-zinc-200 rounded-bl-sm'
+                  key={msg.id}
+                  className={`flex flex-col gap-1.5 ${
+                    msg.role === 'user' ? 'items-end' : 'items-start'
                   }`}
                 >
-                  {msg.content}
+                  {msg.toolEvents && msg.toolEvents.length > 0 && (
+                    <div className="w-full space-y-1 mb-0.5">
+                      {msg.toolEvents.map((ev) => (
+                        <ToolBadge key={ev.id} event={ev} />
+                      ))}
+                    </div>
+                  )}
+                  <div
+                    className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
+                      msg.role === 'user'
+                        ? 'bg-indigo-600 text-white rounded-br-sm'
+                        : 'bg-zinc-900 border border-zinc-800 text-zinc-200 rounded-bl-sm'
+                    }`}
+                  >
+                    {msg.content}
+                  </div>
+                  {msg.clarifyingQuestion && (
+                    <div className="w-full flex flex-wrap gap-1.5 mt-1">
+                      {msg.clarifyingQuestion.options.map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          disabled={!isLatestAssistant || isStreaming}
+                          onClick={() => void sendMessage(opt.label)}
+                          className={`text-left px-3 py-1.5 rounded-xl text-xs border transition ${
+                            isLatestAssistant && !isStreaming
+                              ? 'bg-indigo-500/10 hover:bg-indigo-500/20 border-indigo-500/30 hover:border-indigo-400/60 text-indigo-200 cursor-pointer'
+                              : 'bg-zinc-900/50 border-zinc-800 text-zinc-500 cursor-default'
+                          }`}
+                        >
+                          <span className="font-medium">{opt.label}</span>
+                          {opt.description && (
+                            <span className="block text-[10px] text-zinc-400 mt-0.5">
+                              {opt.description}
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
 
             {/* Live streaming block */}
             {(isStreaming || liveToolEvents.length > 0 || liveText) && (

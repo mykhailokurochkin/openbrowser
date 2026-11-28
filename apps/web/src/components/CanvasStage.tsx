@@ -1,21 +1,28 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  CheckCircle2,
   Code2,
   Eye,
+  Globe,
+  Loader2,
+  Monitor,
   PanelRightClose,
   PanelRightOpen,
   Redo2,
   RefreshCw,
+  Search,
+  Smartphone,
   Sparkles,
   Undo2,
   Wrench,
 } from 'lucide-react';
-import type { Space } from '../types';
+import type { Space, ToolEvent } from '../types';
 
 interface CanvasStageProps {
   space: Space;
   isStreaming: boolean;
+  liveToolEvents: ToolEvent[];
   chatOpen: boolean;
   onToggleChat: () => void;
   onSelectSnapshot: (index: number) => void;
@@ -26,39 +33,45 @@ interface CanvasStageProps {
 const STARTER_PROMPTS = [
   {
     icon: '🍕',
-    title: 'Вибір піци з доставкою',
+    title: 'Вибір піци з кількох сайтів',
     prompt:
-      'Знайди в інтернеті популярні піцерії в Києві, збери кілька реальних варіантів піц і зроби інтерактивний інтерфейс для вибору піци з фільтрами (інгредієнти, ціна) та кошиком.',
+      'Хочу замовити піцу. Якщо треба — спочатку уточни місто чи вподобання, а потім збери реальні варіанти з 2–3 піцерій у красивий інтерфейс із перемикачем сайтів, фото, фільтрами та кошиком.',
   },
   {
     icon: '💻',
-    title: 'Порівняння ноутбуків',
+    title: 'Пошук б/у MacBook Pro',
     prompt:
-      'Зроби інтерактивний дашборд для порівняння MacBook Air M3, ThinkPad X1 Carbon та ASUS Zenbook 14 з фільтрами за ціною, вагою і автономністю.',
+      'Хочу купити б/у MacBook Pro M3 Pro в Україні. Знайди реальні пропозиції на різних сайтах і зроби зручний інтерфейс для порівняння цін, стану та характеристик.',
   },
   {
     icon: '📊',
-    title: 'Трекер бюджету і звичок',
+    title: 'Трекер бюджету з графіками',
     prompt:
-      'Створи мінімалістичний інтерактивний воркспейс для трекінгу місячного бюджету та щоденних звичок з додаванням записів і візуалізацією прогресу.',
+      'Створи преміальний інтерактивний дашборд для трекінгу місячного бюджету з графіком витрат на Chart.js, категоріями, додаванням записів і цілями.',
   },
   {
     icon: '✈️',
     title: 'Планувальник вікенду',
     prompt:
-      'Збери інтерактивний планувальник поїздки на вихідні в Карпати: маршрут по днях, чекліст речей, калькулятор бюджету і кнопку підібрати житло.',
+      'Сплануй поїздку на вихідні: уточни напрямок і бюджет, а потім збери інтерактивний планувальник маршруту з чеклістом, калькулятором бюджету і реальними локаціями.',
   },
 ];
 
 function buildIframeDocument(rawHtml: string): string {
-  const bridgeScript = `
+  const headAssets = `
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
 <script>
   window.workspace = {
     sendAction: function(action, payload) {
       window.parent.postMessage({ type: 'workspace_action', action: String(action), payload: payload }, '*');
     }
   };
-  window.onerror = function(message, source, lineno, colno) {
+  window.onerror = function(message, source, lineno) {
     window.parent.postMessage({
       type: 'workspace_error',
       error: String(message) + (lineno ? ' (line ' + lineno + ')' : '')
@@ -70,19 +83,55 @@ function buildIframeDocument(rawHtml: string): string {
       error: 'Unhandled Promise Rejection: ' + String(event.reason)
     }, '*');
   });
-</script>`;
+  // Graceful fallback for any broken external product images
+  window.addEventListener('error', function(e) {
+    var el = e.target;
+    if (el && el.tagName === 'IMG' && !el.dataset.fallbackApplied) {
+      el.dataset.fallbackApplied = '1';
+      var label = (el.alt || 'OpenBrowser').slice(0, 28).replace(/[<>&"]/g, '');
+      var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400">' +
+        '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
+        '<stop offset="0%" stop-color="#1e1b4b"/><stop offset="100%" stop-color="#09090b"/></linearGradient></defs>' +
+        '<rect width="640" height="400" fill="url(#g)"/>' +
+        '<text x="50%" y="50%" fill="#a1a1aa" font-family="Inter,sans-serif" font-size="18" text-anchor="middle" dy=".3em">' + label + '</text></svg>';
+      el.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    }
+  }, true);
+
+  // Auto-render Lucide icons on load and whenever DOM updates dynamically
+  function renderLucideIcons() {
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      try { window.lucide.createIcons(); } catch (e) {}
+    }
+  }
+  document.addEventListener('DOMContentLoaded', function() {
+    renderLucideIcons();
+    var observer = new MutationObserver(function() { renderLucideIcons(); });
+    if (document.body) observer.observe(document.body, { childList: true, subtree: true });
+  });
+  window.addEventListener('load', renderLucideIcons);
+</script>
+<style>
+  * { scrollbar-width: thin; scrollbar-color: #27272a transparent; }
+  body {
+    background-color: #09090b;
+    color: #f4f4f5;
+    font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    margin: 0;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3, h4 { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; }
+</style>`;
 
   const trimmed = rawHtml.trim();
   const hasFullHtml = /<html[\s>]/i.test(trimmed);
 
   if (hasFullHtml) {
-    const tailwindTag = /cdn\.tailwindcss\.com/i.test(trimmed)
-      ? ''
-      : '<script src="https://cdn.tailwindcss.com"></script>';
     if (/<head[\s>]/i.test(trimmed)) {
-      return trimmed.replace(/<head([^>]*)>/i, `<head$1>${tailwindTag}${bridgeScript}`);
+      return trimmed.replace(/<head([^>]*)>/i, `<head$1>${headAssets}`);
     }
-    return `${tailwindTag}${bridgeScript}${trimmed}`;
+    return `${headAssets}${trimmed}`;
   }
 
   return `<!doctype html>
@@ -90,19 +139,9 @@ function buildIframeDocument(rawHtml: string): string {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <script src="https://cdn.tailwindcss.com"></script>
-  ${bridgeScript}
-  <style>
-    body {
-      background-color: #09090b;
-      color: #f4f4f5;
-      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      margin: 0;
-      padding: 24px;
-    }
-  </style>
+  ${headAssets}
 </head>
-<body>
+<body class="p-6 md:p-8">
 ${trimmed}
 </body>
 </html>`;
@@ -111,6 +150,7 @@ ${trimmed}
 export function CanvasStage({
   space,
   isStreaming,
+  liveToolEvents,
   chatOpen,
   onToggleChat,
   onSelectSnapshot,
@@ -118,6 +158,7 @@ export function CanvasStage({
   onStarterPrompt,
 }: CanvasStageProps) {
   const [viewMode, setViewMode] = useState<'preview' | 'code'>('preview');
+  const [viewport, setViewport] = useState<'desktop' | 'mobile'>('desktop');
   const [reloadNonce, setReloadNonce] = useState(0);
   const [iframeError, setIframeError] = useState<string | null>(null);
 
@@ -153,22 +194,25 @@ export function CanvasStage({
 
   return (
     <div className="flex flex-1 flex-col min-w-0 bg-zinc-950">
-      {/* Top Toolbar */}
+      {/* Top Browser Omnibar */}
       <header className="h-12 shrink-0 border-b border-zinc-800/80 px-4 flex items-center justify-between gap-3 bg-zinc-950/90 backdrop-blur">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="h-2 w-2 rounded-full bg-indigo-500 shrink-0" />
-          <h1 className="text-sm font-medium text-zinc-100 truncate">
-            {activeSnapshot?.title || space.title}
-          </h1>
-          {space.snapshots.length > 0 && (
-            <span className="text-xs text-zinc-500 font-mono shrink-0">
-              v{space.activeSnapshotIndex + 1}/{space.snapshots.length}
-            </span>
-          )}
+          <div className="h-2 w-2 rounded-full bg-indigo-500 shrink-0 shadow-[0_0_8px_rgba(99,102,241,0.8)]" />
+          <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-900/90 border border-zinc-800/90 max-w-md min-w-0">
+            <span className="text-[11px] font-mono text-zinc-500 shrink-0">openbrowser://</span>
+            <h1 className="text-xs font-medium text-zinc-100 truncate">
+              {activeSnapshot?.title || space.title}
+            </h1>
+            {space.snapshots.length > 0 && (
+              <span className="text-[10px] text-zinc-500 font-mono shrink-0">
+                v{space.activeSnapshotIndex + 1}/{space.snapshots.length}
+              </span>
+            )}
+          </div>
           {isStreaming && (
-            <span className="inline-flex items-center gap-1.5 text-xs text-indigo-400 bg-indigo-500/10 border border-indigo-500/20 px-2 py-0.5 rounded-full">
+            <span className="inline-flex items-center gap-1.5 text-xs text-indigo-300 bg-indigo-500/10 border border-indigo-500/20 px-2.5 py-0.5 rounded-full">
               <Sparkles className="w-3 h-3 animate-pulse" />
-              Агент працює...
+              Агент будує UI...
             </span>
           )}
         </div>
@@ -193,6 +237,21 @@ export function CanvasStage({
                 <Redo2 className="w-4 h-4" />
               </button>
               <div className="w-px h-4 bg-zinc-800 mx-1" />
+              <button
+                onClick={() => setViewport((v) => (v === 'desktop' ? 'mobile' : 'desktop'))}
+                title={viewport === 'desktop' ? 'Mobile view' : 'Desktop view'}
+                className={`p-1.5 rounded-lg transition ${
+                  viewport === 'mobile'
+                    ? 'bg-indigo-500/20 text-indigo-300'
+                    : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/70'
+                }`}
+              >
+                {viewport === 'desktop' ? (
+                  <Monitor className="w-4 h-4" />
+                ) : (
+                  <Smartphone className="w-4 h-4" />
+                )}
+              </button>
               <button
                 onClick={() => setReloadNonce((n) => n + 1)}
                 title="Reload canvas"
@@ -254,21 +313,113 @@ export function CanvasStage({
       )}
 
       {/* Stage Body */}
-      <div className="flex-1 relative min-h-0">
-        {!activeSnapshot ? (
-          <div className="h-full overflow-y-auto flex flex-col items-center justify-center p-8">
+      <div className="flex-1 relative min-h-0 flex justify-center bg-zinc-950 overflow-hidden">
+        {/* Live Thinking HUD when morphing an existing UI */}
+        {activeSnapshot && isStreaming && (
+          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 px-4 py-2 rounded-full bg-zinc-900/90 backdrop-blur-md border border-indigo-500/40 shadow-[0_0_30px_rgba(99,102,241,0.25)]">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400 shrink-0" />
+            <span className="text-xs font-medium text-zinc-100 max-w-xs truncate">
+              {liveToolEvents.length > 0
+                ? liveToolEvents[liveToolEvents.length - 1].summary ||
+                  (liveToolEvents[liveToolEvents.length - 1].name === 'search_web'
+                    ? `Шукаю: ${String(liveToolEvents[liveToolEvents.length - 1].args?.query || '')}`
+                    : liveToolEvents[liveToolEvents.length - 1].name === 'fetch_page'
+                      ? `Читаю сайт...`
+                      : liveToolEvents[liveToolEvents.length - 1].name === 'render_ui'
+                        ? 'Оновлюю інтерфейс...'
+                        : 'Обробляю...')
+                : 'Агент думає над оновленням UI...'}
+            </span>
+          </div>
+        )}
+
+        {!activeSnapshot && isStreaming ? (
+          /* Full-Stage Live Thinking Canvas before first UI arrives */
+          <div className="h-full w-full flex flex-col items-center justify-center p-8 relative">
+            <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(99,102,241,0.12),transparent_60%)] pointer-events-none" />
+            <div className="max-w-xl w-full space-y-6 relative z-10">
+              <div className="flex flex-col items-center text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center shadow-[0_0_30px_rgba(99,102,241,0.2)]">
+                  <Sparkles className="w-6 h-6 text-indigo-400 animate-pulse" />
+                </div>
+                <h2 className="text-xl font-semibold text-zinc-100">
+                  OpenBrowser збирає інтерфейс...
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  Агент в реальному часі шукає реальні сайти, витягує продукти й фото та будує сцену
+                </p>
+              </div>
+
+              {/* Live Tool Timeline Cards */}
+              <div className="space-y-2">
+                {liveToolEvents.length === 0 ? (
+                  <div className="p-3.5 rounded-2xl bg-zinc-900/80 border border-zinc-800 flex items-center gap-3 text-xs text-zinc-300">
+                    <Loader2 className="w-4 h-4 animate-spin text-indigo-400 shrink-0" />
+                    <span>Аналізую запит і планую кроки...</span>
+                  </div>
+                ) : (
+                  liveToolEvents.map((ev) => (
+                    <div
+                      key={ev.id}
+                      className={`p-3.5 rounded-2xl border flex items-center gap-3 text-xs transition-all ${
+                        ev.status === 'running'
+                          ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-100'
+                          : 'bg-zinc-900/70 border-zinc-800 text-zinc-300'
+                      }`}
+                    >
+                      {ev.status === 'running' ? (
+                        <Loader2 className="w-4 h-4 animate-spin text-indigo-400 shrink-0" />
+                      ) : ev.name === 'search_web' ? (
+                        <Search className="w-4 h-4 text-emerald-400 shrink-0" />
+                      ) : ev.name === 'fetch_page' ? (
+                        <Globe className="w-4 h-4 text-sky-400 shrink-0" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                      )}
+                      <span className="truncate">
+                        {ev.summary ||
+                          (ev.name === 'search_web'
+                            ? `Шукаю в мережі: ${String(ev.args?.query || '')}`
+                            : ev.name === 'fetch_page'
+                              ? `Читаю сторінку: ${String(ev.args?.url || '')}`
+                              : ev.name === 'render_ui'
+                                ? `Генерую UI: ${String(ev.args?.title || '')}`
+                                : ev.name)}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Shimmering Wireframe Skeleton Preview */}
+              <div className="grid grid-cols-3 gap-3 pt-2 opacity-60">
+                {[0, 1, 2].map((i) => (
+                  <div
+                    key={i}
+                    className="rounded-2xl bg-zinc-900/80 border border-zinc-800/80 p-3 space-y-2.5 animate-pulse"
+                  >
+                    <div className="h-20 rounded-xl bg-zinc-800/80" />
+                    <div className="h-3 w-3/4 rounded bg-zinc-800" />
+                    <div className="h-2.5 w-1/2 rounded bg-zinc-800/60" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : !activeSnapshot ? (
+          <div className="h-full w-full overflow-y-auto flex flex-col items-center justify-center p-8">
             <div className="max-w-2xl w-full space-y-8">
               <div className="text-center space-y-3">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-xs font-medium">
                   <Sparkles className="w-3.5 h-3.5" />
-                  Generative Workspace
+                  AI Generative Browser
                 </div>
                 <h2 className="text-3xl font-semibold tracking-tight text-zinc-100">
-                  Що побудуємо на сцені?
+                  Що відкриємо в OpenBrowser?
                 </h2>
                 <p className="text-sm text-zinc-400 max-w-lg mx-auto">
-                  Напиши задачу в чат справа — агент сам знайде дані в інтернеті й збере
-                  інтерактивний інтерфейс спеціально під твій запит.
+                  Агент уточнить деталі, пройдеться по реальних сайтах і збере один чистий
+                  інтерактивний інтерфейс із перемикачем сайтів, фото та фільтрами.
                 </p>
               </div>
 
@@ -295,17 +446,25 @@ export function CanvasStage({
             </div>
           </div>
         ) : viewMode === 'code' ? (
-          <pre className="h-full overflow-auto p-5 text-xs font-mono text-zinc-300 bg-zinc-950 leading-relaxed">
+          <pre className="h-full w-full overflow-auto p-5 text-xs font-mono text-zinc-300 bg-zinc-950 leading-relaxed">
             <code>{activeSnapshot.html}</code>
           </pre>
         ) : (
-          <iframe
-            key={`${activeSnapshot.id}-${reloadNonce}`}
-            title={activeSnapshot.title}
-            srcDoc={srcDoc}
-            sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
-            className="w-full h-full border-0 bg-zinc-950"
-          />
+          <div
+            className={`h-full transition-all duration-300 ${
+              viewport === 'mobile'
+                ? 'w-[410px] my-3 rounded-3xl border border-zinc-800 overflow-hidden shadow-2xl'
+                : 'w-full'
+            }`}
+          >
+            <iframe
+              key={`${activeSnapshot.id}-${reloadNonce}`}
+              title={activeSnapshot.title}
+              srcDoc={srcDoc}
+              sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
+              className="w-full h-full border-0 bg-zinc-950"
+            />
+          </div>
         )}
       </div>
     </div>

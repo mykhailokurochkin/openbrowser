@@ -6,11 +6,18 @@ export interface ToolEvent {
   summary?: string;
 }
 
+export interface ClarifyingQuestion {
+  question: string;
+  options: Array<{ label: string; value?: string; description?: string }>;
+  allowCustom?: boolean;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   toolEvents?: ToolEvent[];
+  clarifyingQuestion?: ClarifyingQuestion;
   createdAt: string;
 }
 
@@ -63,5 +70,6 @@ export type StreamEvent =
       spaceTitle: string;
     }
   | { type: 'text_delta'; content: string }
+  | { type: 'ask_user'; question: ClarifyingQuestion }
   | { type: 'done'; message: ChatMessage }
   | { type: 'error'; message: string };

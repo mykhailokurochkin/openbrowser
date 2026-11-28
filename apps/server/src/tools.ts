@@ -2,21 +2,55 @@ import * as cheerio from 'cheerio';
 import crypto from 'node:crypto';
 import type { ChatCompletionTool } from 'openai/resources/chat/completions';
 import { appendMemory, saveSkill } from './store.js';
-import type { Space, UiSnapshot } from './types.js';
+import type { ClarifyingQuestion, Space, UiSnapshot } from './types.js';
 
 export const TOOL_DEFINITIONS: ChatCompletionTool[] = [
   {
     type: 'function',
     function: {
+      name: 'ask_user',
+      description:
+        'Ask the user a quick clarifying question with clickable pill options BEFORE searching or building the UI when key preferences are missing (e.g. city, budget, preferred sites/brands, condition new vs used). Use this when 1 quick question will dramatically improve the result.',
+      parameters: {
+        type: 'object',
+        properties: {
+          question: {
+            type: 'string',
+            description: 'Short, clear clarifying question in the user language',
+          },
+          options: {
+            type: 'array',
+            description: '3 to 6 concise clickable choices',
+            items: {
+              type: 'object',
+              properties: {
+                label: { type: 'string', description: 'Short button label (1-4 words)' },
+                description: { type: 'string', description: 'Optional brief hint' },
+              },
+              required: ['label'],
+            },
+          },
+          allowCustom: {
+            type: 'boolean',
+            description: 'Whether user can also type a custom answer in chat (default true)',
+          },
+        },
+        required: ['question', 'options'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'search_web',
       description:
-        'Search the web using DuckDuckGo to find websites, menus, prices, reviews, or up-to-date information.',
+        'Search the web using DuckDuckGo to find real websites, stores, menus, product listings, prices, and reviews.',
       parameters: {
         type: 'object',
         properties: {
           query: {
             type: 'string',
-            description: 'The search query (e.g. "доставка піци Київ меню ціни" or "best laptops 2026")',
+            description: 'Search query (e.g. "доставка піци Київ меню ціни" or "купити MacBook Pro M3 Pro б/у Україна")',
           },
         },
         required: ['query'],
@@ -28,7 +62,7 @@ export const TOOL_DEFINITIONS: ChatCompletionTool[] = [
     function: {
       name: 'fetch_page',
       description:
-        'Fetch and extract clean readable text/markdown from a specific URL (menus, product listings, articles).',
+        'Fetch a real webpage and extract structured metadata: site title, favicon, brand color, real product image URLs, product links, and clean readable content.',
       parameters: {
         type: 'object',
         properties: {
@@ -46,7 +80,7 @@ export const TOOL_DEFINITIONS: ChatCompletionTool[] = [
     function: {
       name: 'render_ui',
       description:
-        'Render or update the interactive HTML/Tailwind/JS interface shown on the main workspace canvas. Always use this when creating or updating the workspace UI.',
+        'Render or update the rich interactive HTML/Tailwind/JS interface shown on the main OpenBrowser canvas. Always build a polished, multi-site, interactive experience with real product data, filters, comparison/cart drawer, and Lucide icons.',
       parameters: {
         type: 'object',
         properties: {
@@ -56,12 +90,12 @@ export const TOOL_DEFINITIONS: ChatCompletionTool[] = [
           },
           summary: {
             type: 'string',
-            description: 'One-sentence summary of what changed in the UI',
+            description: 'One-sentence summary of what was built or updated in the UI',
           },
           html: {
             type: 'string',
             description:
-              'Complete HTML body markup (may include <style> and <script> tags). Tailwind CSS is already loaded in the host iframe. Use window.workspace.sendAction(action, payload) for interactive buttons that should talk back to the agent.',
+              'Complete HTML body markup (with optional <style> and <script>). Tailwind CSS, Plus Jakarta Sans font, Lucide icons (<i data-lucide="icon-name"></i>), and Chart.js are preloaded in the host iframe. Use window.workspace.sendAction(action, payload) for interactive buttons that talk back to the agent.',
           },
         },
         required: ['title', 'summary', 'html'],
@@ -73,7 +107,7 @@ export const TOOL_DEFINITIONS: ChatCompletionTool[] = [
     function: {
       name: 'update_memory',
       description:
-        'Save an important user preference or fact to long-term memory (e.g. favorite food, city, dietary restrictions, preferred style).',
+        'Save an important user preference or fact to long-term memory (e.g. city, favorite stores, budget, dietary preferences).',
       parameters: {
         type: 'object',
         properties: {
@@ -91,7 +125,7 @@ export const TOOL_DEFINITIONS: ChatCompletionTool[] = [
     function: {
       name: 'save_skill',
       description:
-        'Save a reusable skill/workflow (e.g. how to parse a favorite site or build a specific type of dashboard) for future sessions.',
+        'Save a reusable skill/workflow (e.g. how to parse a favorite site or build a specific type of UI) for future sessions.',
       parameters: {
         type: 'object',
         properties: {
@@ -105,7 +139,9 @@ export const TOOL_DEFINITIONS: ChatCompletionTool[] = [
   },
 ];
 
-async function searchWeb(query: string): Promise<{ results: Array<{ title: string; url: string; snippet: string }> }> {
+async function searchWeb(
+  query: string
+): Promise<{ results: Array<{ title: string; url: string; domain: string; favicon: string; snippet: string }> }> {
   const url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
   const res = await fetch(url, {
     headers: {
@@ -122,10 +158,10 @@ async function searchWeb(query: string): Promise<{ results: Array<{ title: strin
 
   const html = await res.text();
   const $ = cheerio.load(html);
-  const results: Array<{ title: string; url: string; snippet: string }> = [];
+  const results: Array<{ title: string; url: string; domain: string; favicon: string; snippet: string }> = [];
 
   $('.result').each((_, el) => {
-    if (results.length >= 6) return;
+    if (results.length >= 8) return;
     const titleEl = $(el).find('.result__a');
     const title = titleEl.text().trim();
     let href = titleEl.attr('href') || '';
@@ -142,76 +178,195 @@ async function searchWeb(query: string): Promise<{ results: Array<{ title: strin
     }
 
     if (title && href) {
-      results.push({ title, url: href, snippet });
+      let domain = '';
+      try {
+        domain = new URL(href).hostname.replace(/^www\./, '');
+      } catch {
+        domain = '';
+      }
+      results.push({
+        title,
+        url: href,
+        domain,
+        favicon: domain ? `https://www.google.com/s2/favicons?domain=${domain}&sz=64` : '',
+        snippet,
+      });
     }
   });
 
   return { results };
 }
 
-async function fetchPage(url: string): Promise<{ url: string; content: string }> {
-  // Primary: Jina Reader converts JS-heavy pages into clean markdown for free
+function resolveUrl(base: string, candidate?: string): string | null {
+  if (!candidate) return null;
+  const trimmed = candidate.trim();
+  if (!trimmed || trimmed.startsWith('data:')) return null;
   try {
-    const jinaRes = await fetch(`https://r.jina.ai/${url}`, {
+    return new URL(trimmed, base).toString();
+  } catch {
+    return null;
+  }
+}
+
+async function fetchPage(url: string): Promise<{
+  url: string;
+  domain: string;
+  title: string;
+  favicon: string;
+  themeColor: string | null;
+  images: Array<{ url: string; alt: string }>;
+  content: string;
+}> {
+  let domain = '';
+  try {
+    domain = new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    domain = '';
+  }
+
+  const favicon = domain ? `https://www.google.com/s2/favicons?domain=${domain}&sz=64` : '';
+  let title = domain || url;
+  let themeColor: string | null = null;
+  const images: Array<{ url: string; alt: string }> = [];
+  let fallbackBodyText = '';
+
+  // Fetch raw HTML in parallel with Jina Reader so we get BOTH real product images/branding AND clean markdown
+  const [rawHtmlResult, jinaResult] = await Promise.allSettled([
+    fetch(url, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'uk-UA,uk;q=0.9,en-US;q=0.8',
+      },
+      signal: AbortSignal.timeout(10000),
+    }).then((r) => (r.ok ? r.text() : '')),
+    fetch(`https://r.jina.ai/${url}`, {
       headers: {
         Accept: 'text/plain',
         'X-Return-Format': 'markdown',
       },
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(13000),
+    }).then((r) => (r.ok ? r.text() : '')),
+  ]);
+
+  if (rawHtmlResult.status === 'fulfilled' && rawHtmlResult.value) {
+    const $ = cheerio.load(rawHtmlResult.value);
+    title = $('meta[property="og:title"]').attr('content')?.trim() || $('title').text().trim() || title;
+    themeColor = $('meta[name="theme-color"]').attr('content')?.trim() || null;
+
+    const seenImgs = new Set<string>();
+    const ogImage = resolveUrl(url, $('meta[property="og:image"]').attr('content'));
+    if (ogImage) {
+      seenImgs.add(ogImage);
+      images.push({ url: ogImage, alt: title });
+    }
+
+    $('img').each((_, el) => {
+      if (images.length >= 16) return;
+      const src =
+        $(el).attr('src') ||
+        $(el).attr('data-src') ||
+        $(el).attr('data-lazy-src') ||
+        $(el).attr('srcset')?.split(',')[0]?.trim().split(' ')[0];
+      const resolved = resolveUrl(url, src);
+      if (!resolved || seenImgs.has(resolved)) return;
+      if (/\.(svg|ico)(\?|$)/i.test(resolved) || /pixel|tracker|logo|icon|sprite/i.test(resolved)) return;
+      seenImgs.add(resolved);
+      images.push({
+        url: resolved,
+        alt: ($(el).attr('alt') || '').trim().slice(0, 80),
+      });
     });
-    if (jinaRes.ok) {
-      const text = await jinaRes.text();
-      if (text.trim().length > 100) {
-        return { url, content: text.slice(0, 7500) };
+
+    $('script, style, noscript, svg, iframe').remove();
+    fallbackBodyText = $('body').text().replace(/\s+/g, ' ').trim().slice(0, 6000);
+  }
+
+  let markdown =
+    jinaResult.status === 'fulfilled' && jinaResult.value.trim().length > 100
+      ? jinaResult.value.slice(0, 6500)
+      : fallbackBodyText;
+
+  if (!markdown) {
+    throw new Error(`Could not extract readable content from ${url}`);
+  }
+
+  // Also capture markdown image links if HTML didn't yield enough (e.g. JS-rendered SPA)
+  if (images.length < 6) {
+    const mdImgRegex = /!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g;
+    const seen = new Set(images.map((i) => i.url));
+    let match: RegExpExecArray | null;
+    while ((match = mdImgRegex.exec(markdown)) !== null && images.length < 16) {
+      const imgUrl = match[2];
+      if (!seen.has(imgUrl) && !/\.(svg|ico)(\?|$)/i.test(imgUrl)) {
+        seen.add(imgUrl);
+        images.push({ url: imgUrl, alt: match[1].slice(0, 80) });
       }
     }
-  } catch {
-    // fallback below
   }
-
-  // Fallback: direct fetch + cheerio text extraction
-  const res = await fetch(url, {
-    headers: {
-      'User-Agent':
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-    },
-    signal: AbortSignal.timeout(12000),
-  });
-
-  if (!res.ok) {
-    throw new Error(`Failed to fetch ${url} (HTTP ${res.status})`);
-  }
-
-  const html = await res.text();
-  const $ = cheerio.load(html);
-  $('script, style, noscript, svg, iframe').remove();
-  const title = $('title').text().trim();
-  const bodyText = $('body').text().replace(/\s+/g, ' ').trim();
 
   return {
     url,
-    content: `# ${title}\n\n${bodyText.slice(0, 7000)}`,
+    domain,
+    title,
+    favicon,
+    themeColor,
+    images,
+    content: markdown,
   };
 }
 
 export interface ToolExecutionContext {
   space: Space;
   onUiUpdated: (snapshot: UiSnapshot) => void;
+  onAskUser: (question: ClarifyingQuestion) => void;
 }
 
 export async function executeTool(
   name: string,
   rawArgs: Record<string, unknown>,
   ctx: ToolExecutionContext
-): Promise<{ output: string; summary: string }> {
+): Promise<{ output: string; summary: string; stopTurn?: boolean }> {
   switch (name) {
+    case 'ask_user': {
+      const question = String(rawArgs.question || '').trim();
+      const rawOptions = Array.isArray(rawArgs.options) ? rawArgs.options : [];
+      const options = rawOptions
+        .map((o) => {
+          if (typeof o === 'string') return { label: o };
+          const obj = o as Record<string, unknown>;
+          return {
+            label: String(obj.label || '').trim(),
+            description: obj.description ? String(obj.description).trim() : undefined,
+          };
+        })
+        .filter((o) => o.label);
+
+      if (!question || options.length === 0) {
+        throw new Error('ask_user requires a question and at least one option');
+      }
+
+      const payload: ClarifyingQuestion = {
+        question,
+        options,
+        allowCustom: rawArgs.allowCustom !== false,
+      };
+      ctx.onAskUser(payload);
+
+      return {
+        output: JSON.stringify({ ok: true, awaitingUserAnswer: true }),
+        summary: `Запитав користувача: "${question}"`,
+        stopTurn: true,
+      };
+    }
+
     case 'search_web': {
       const query = String(rawArgs.query || '').trim();
       if (!query) throw new Error('Missing query');
       const data = await searchWeb(query);
       return {
         output: JSON.stringify(data, null, 2),
-        summary: `Found ${data.results.length} results for "${query}"`,
+        summary: `Знайшов ${data.results.length} результатів для "${query}"`,
       };
     }
 
@@ -220,15 +375,19 @@ export async function executeTool(
       if (!url) throw new Error('Missing url');
       const data = await fetchPage(url);
       return {
-        output: data.content,
-        summary: `Read ${url} (${data.content.length} chars)`,
+        output: JSON.stringify(data, null, 2),
+        summary: `Прочитав ${data.domain || url} (${data.images.length} фото)`,
       };
     }
 
     case 'render_ui': {
-      const title = String(rawArgs.title || 'Workspace App').trim();
+      const title = String(rawArgs.title || 'OpenBrowser App').trim();
       const summary = String(rawArgs.summary || 'Updated workspace UI').trim();
-      const html = String(rawArgs.html || '').trim();
+      let html = String(
+        rawArgs.html || rawArgs.code || rawArgs.content || rawArgs.markup || ''
+      ).trim();
+      // Strip accidental markdown fences if model wrapped HTML in ```html ... ```
+      html = html.replace(/^```(?:html)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
       if (!html) throw new Error('Missing html');
 
       const snapshot: UiSnapshot = {
@@ -239,7 +398,6 @@ export async function executeTool(
         createdAt: new Date().toISOString(),
       };
 
-      // If user had undone to an earlier snapshot, discard forward branch
       if (ctx.space.activeSnapshotIndex < ctx.space.snapshots.length - 1) {
         ctx.space.snapshots = ctx.space.snapshots.slice(0, ctx.space.activeSnapshotIndex + 1);
       }
@@ -253,7 +411,7 @@ export async function executeTool(
 
       return {
         output: JSON.stringify({ ok: true, snapshotId: snapshot.id, title }),
-        summary: `Rendered "${title}"`,
+        summary: `Згенерував UI: "${title}"`,
       };
     }
 
@@ -263,7 +421,7 @@ export async function executeTool(
       appendMemory(note);
       return {
         output: JSON.stringify({ ok: true, saved: note }),
-        summary: `Remembered: ${note.slice(0, 60)}`,
+        summary: `Запам'ятав: ${note.slice(0, 60)}`,
       };
     }
 
@@ -275,7 +433,7 @@ export async function executeTool(
       const saved = saveSkill(skillName, description, instructions);
       return {
         output: JSON.stringify({ ok: true, slug: saved.slug }),
-        summary: `Saved skill "${saved.name}"`,
+        summary: `Зберіг скіл "${saved.name}"`,
       };
     }
 
