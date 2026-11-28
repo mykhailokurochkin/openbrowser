@@ -201,7 +201,19 @@ export default function App() {
     localStorage.setItem(PROVIDER_STORAGE_KEY, next);
   };
 
+  const isCurrentSpaceEmpty = Boolean(
+    activeSpace && activeSpace.messages.length === 0 && activeSpace.snapshots.length === 0
+  );
+
   const handleCreateSpace = async () => {
+    if (isCurrentSpaceEmpty) return;
+    const existingEmpty = spaces.find(
+      (s) => s.messages.length === 0 && s.snapshots.length === 0
+    );
+    if (existingEmpty) {
+      setActiveSpaceId(existingEmpty.id);
+      return;
+    }
     const created = await createSpace('New Space');
     setSpaces((prev) => [created, ...prev]);
     setActiveSpaceId(created.id);
@@ -345,8 +357,9 @@ export default function App() {
           </div>
           <button
             onClick={handleCreateSpace}
-            title="New Space"
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 transition"
+            disabled={isCurrentSpaceEmpty}
+            title={isCurrentSpaceEmpty ? 'Поточний Space вже порожній' : 'New Space'}
+            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 disabled:opacity-30 disabled:pointer-events-none transition"
           >
             <Plus className="w-4 h-4" />
           </button>
