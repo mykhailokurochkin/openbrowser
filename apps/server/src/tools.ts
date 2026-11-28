@@ -50,6 +50,30 @@ export const TOOL_DEFINITIONS: ChatCompletionTool[] = [
   {
     type: 'function',
     function: {
+      name: 'search_images',
+      description:
+        'Fetch 100% REAL, verified, non-blocked image URLs for TV show characters/actors (via TVMaze), OR for any people, places, landmarks, resorts, cities, or topics (via Wikipedia). ALWAYS call this whenever the user asks for real photos of characters, actors, places, or topics!',
+      parameters: {
+        type: 'object',
+        properties: {
+          tvShow: {
+            type: 'string',
+            description:
+              'Optional English TV show name (e.g. "The Mentalist", "Breaking Bad", "Stranger Things") to get official character portraits AND actor portraits.',
+          },
+          queries: {
+            type: 'array',
+            items: { type: 'string' },
+            description:
+              'Optional list of 1–10 names/topics to look up real photos on Wikipedia (e.g. ["Simon Baker", "Буковель", "Драгобрат"]).',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'search_places',
       description:
         'Find REAL local businesses/places (pizzerias, cafes, restaurants, bars, shops, hotels) in ANY city or small town using OpenStreetMap (Nominatim + Overpass). ALWAYS call this FIRST when the user asks about local food, pizza, cafes, or places in a specific city/town!',
@@ -351,6 +375,112 @@ export const TOOL_DEFINITIONS: ChatCompletionTool[] = [
     },
   },
 ];
+
+async function searchImages(params: {
+  tvShow?: string;
+  queries?: string[];
+}): Promise<{
+  tvCast?: Array<{
+    character: string;
+    actor: string;
+    characterImage?: string;
+    actorImage?: string;
+  }>;
+  images?: Array<{ query: string; title: string; imageUrl?: string; pageUrl?: string }>;
+}> {
+  const result: {
+    tvCast?: Array<{
+      character: string;
+      actor: string;
+      characterImage?: string;
+      actorImage?: string;
+    }>;
+    images?: Array<{ query: string; title: string; imageUrl?: string; pageUrl?: string }>;
+  } = {};
+
+  if (params.tvShow) {
+    try {
+      const tvRes = await fetch(
+        `https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(params.tvShow)}&embed=cast`,
+        { signal: AbortSignal.timeout(10000) }
+      );
+      if (tvRes.ok) {
+        const tv = (await tvRes.json()) as {
+          _embedded?: {
+            cast?: Array<{
+              character?: { name?: string; image?: { medium?: string; original?: string } };
+              person?: { name?: string; image?: { medium?: string; original?: string } };
+            }>;
+          };
+        };
+        result.tvCast = (tv._embedded?.cast || []).slice(0, 12).map((c) => ({
+          character: c.character?.name || '',
+          actor: c.person?.name || '',
+          characterImage: c.character?.image?.medium || c.character?.image?.original,
+          actorImage: c.person?.image?.medium || c.person?.image?.original,
+        }));
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (params.queries && params.queries.length > 0) {
+    const lookups = await Promise.all(
+      params.queries.slice(0, 10).map(async (query) => {
+        const isCyrillic = /[а-яіїєґ]/i.test(query);
+        const langs = isCyrillic ? ['uk', 'en'] : ['en', 'uk'];
+        for (const lang of langs) {
+          try {
+            const searchRes = await fetch(
+              `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srlimit=1&format=json&srsearch=${encodeURIComponent(query)}`,
+              {
+                headers: { 'User-Agent': 'OpenBrowser/1.0 (https://openbrowser-nine.vercel.app)' },
+                signal: AbortSignal.timeout(8000),
+              }
+            );
+            if (!searchRes.ok) continue;
+            const searchData = (await searchRes.json()) as {
+              query?: { search?: Array<{ title: string }> };
+            };
+            const pageTitle = searchData.query?.search?.[0]?.title;
+            if (!pageTitle) continue;
+
+            const sumRes = await fetch(
+              `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(pageTitle.replace(/ /g, '_'))}`,
+              {
+                headers: { 'User-Agent': 'OpenBrowser/1.0 (https://openbrowser-nine.vercel.app)' },
+                signal: AbortSignal.timeout(8000),
+              }
+            );
+            if (!sumRes.ok) continue;
+            const sum = (await sumRes.json()) as {
+              title?: string;
+              thumbnail?: { source?: string };
+              originalimage?: { source?: string };
+              content_urls?: { desktop?: { page?: string } };
+            };
+            const imageUrl = sum.thumbnail?.source || sum.originalimage?.source;
+            if (imageUrl) {
+              return {
+                query,
+                title: sum.title || pageTitle,
+                imageUrl,
+                pageUrl: sum.content_urls?.desktop?.page,
+              };
+            }
+          } catch {
+            // try next lang
+          }
+        }
+        return { query, title: query, imageUrl: undefined };
+      })
+    );
+    result.images = lookups;
+  }
+
+  return result;
+}
 
 interface LocalPlace {
   name: string;
@@ -780,6 +910,24 @@ export async function executeTool(
       };
     }
 
+    case 'search_images': {
+      const tvShow = rawArgs.tvShow ? String(rawArgs.tvShow).trim() : undefined;
+      const queries = Array.isArray(rawArgs.queries)
+        ? rawArgs.queries.map((q) => String(q).trim()).filter(Boolean)
+        : undefined;
+      if (!tvShow && (!queries || queries.length === 0)) {
+        throw new Error('search_images requires tvShow or queries');
+      }
+      const data = await searchImages({ tvShow, queries });
+      const count =
+        (data.tvCast?.length || 0) +
+        (data.images?.filter((i) => Boolean(i.imageUrl)).length || 0);
+      return {
+        output: JSON.stringify(data, null, 2),
+        summary: `Знайшов ${count} реальних фото (${tvShow || queries?.slice(0, 3).join(', ')})`,
+      };
+    }
+
     case 'search_places': {
       const city = String(rawArgs.city || '').trim();
       const area = rawArgs.area ? String(rawArgs.area).trim() : undefined;
@@ -1064,6 +1212,11 @@ export async function executeTool(
       ).trim();
       // Strip accidental markdown fences if model wrapped HTML in ```html ... ```
       html = html.replace(/^```(?:html)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
+      // Block hallucinated stock photo URLs (Unsplash/Pexels/Picsum) in custom HTML too!
+      html = html.replace(
+        /https?:\/\/(?:images\.)?(?:unsplash\.com|pexels\.com|picsum\.photos|via\.placeholder\.com|placeholder\.com)[^\s"'<>)]*/gi,
+        ''
+      );
       if (!html) throw new Error('Missing html');
 
       const snapshot: UiSnapshot = {

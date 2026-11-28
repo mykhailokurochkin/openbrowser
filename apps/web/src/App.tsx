@@ -61,7 +61,9 @@ function ToolBadge({ event }: { event: ToolEvent }) {
     event.summary ||
     (event.name === 'search_web'
       ? `Шукаю: ${String(event.args?.query || '')}`
-      : event.name === 'search_places'
+      : event.name === 'search_images'
+        ? `Шукаю реальні фото: ${String(event.args?.tvShow || (Array.isArray(event.args?.queries) ? event.args.queries.slice(0, 2).join(', ') : ''))}`
+        : event.name === 'search_places'
         ? `Шукаю реальні заклади: ${String(event.args?.city || '')}`
         : event.name === 'fetch_page'
         ? `Читаю: ${String(event.args?.url || '')}`

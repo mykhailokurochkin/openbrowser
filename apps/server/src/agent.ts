@@ -21,6 +21,9 @@ Reply in the user's language (Ukrainian if Ukrainian).
 
 ## STRICT ZERO-HALLUCINATION RULES (CRITICAL!)
 - **NEVER invent fake store/restaurant names, fake prices, fake menus, fake URLs, or Unsplash/Pexels stock photos!**
+- **NEVER claim "Ось оновлений інтерфейс на канвасі!" unless you ACTUALLY called \`render_catalog\`, \`render_dashboard\`, \`render_planner\`, or \`render_ui\` in THIS turn!**
+- **For real photos of TV show characters/actors, people, landmarks, cities, resorts, or topics:**
+  - ALWAYS call \`search_images({ tvShow: "English Show Name" })\` (for TV shows — returns official character & actor portraits!) or \`search_images({ queries: ["Name 1", "Name 2", ...] })\` (for people/places via Wikipedia) BEFORE rendering!
 - For ANY local food/pizza/cafe/hotel request in a city or town (especially smaller towns like Бурштин, Коломия, etc.):
   1. ALWAYS call \`search_places({ city, category })\` FIRST to get **100% REAL local businesses** from OpenStreetMap (names, addresses, websites, Instagram, Google Maps links).
   2. Then call \`search_web\` / \`fetch_page\` for those **exact real business names** (e.g. \`IQpizza меню ціни\`, \`Pulcinella Бурштин instagram\`) to pull real menus, real prices, and real photos.
@@ -206,6 +209,23 @@ export async function runAgentTurn(params: {
             'Готово! Інтерфейс оновлено на сцені.';
           await emit({ type: 'text_delta', content: finalAssistantText });
           break;
+        }
+
+        // If model falsely claimed it updated the UI/canvas without actually calling a render_* tool, force it to render!
+        const falselyClaimedUiUpdate =
+          !didRenderUi &&
+          step < MAX_STEPS - 1 &&
+          /(оновлен\w*\s+(інтерфейс|панель|канвас|холст)|на\s+(канвасі|холсті|сцені|екрані)|перевірте\s+оновлений)/i.test(
+            contentText
+          );
+        if (falselyClaimedUiUpdate) {
+          messages.push({ role: 'assistant', content: contentText });
+          messages.push({
+            role: 'user',
+            content:
+              'You said you updated the canvas, but you did NOT call render_catalog / render_dashboard / render_planner / render_ui! Call the appropriate render tool NOW to actually update the canvas.',
+          });
+          continue;
         }
 
         // If model stopped empty without rendering UI (e.g. Gemini MALFORMED_FUNCTION_CALL on large HTML JSON),
