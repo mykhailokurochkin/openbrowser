@@ -39,13 +39,14 @@ export interface Space {
   updatedAt: string;
 }
 
-export type ProviderId = 'groq' | 'openrouter';
+export type ProviderId = 'gemini' | 'groq' | 'openrouter';
 
 export interface LlmConfig {
   provider: ProviderId;
   baseUrl: string;
   apiKey: string;
   model: string;
+  geminiApiKey?: string;
   groqApiKey?: string;
   openrouterApiKey?: string;
 }

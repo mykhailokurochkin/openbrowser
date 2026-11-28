@@ -89,6 +89,13 @@ export async function runAgentTurn(params: {
   let didRenderUi = false;
   let searchCallsUsed = 0;
   let activeModel = llmConfig.model;
+  const GEMINI_FALLBACK_MODELS = [
+    'gemini-3.5-flash-lite',
+    'gemini-3.1-flash-lite',
+    'gemini-3.8-flash',
+    'gemini-3.5-flash',
+    'gemma-4-31b-it',
+  ];
   const GROQ_FALLBACK_MODELS = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'];
   const OPENROUTER_FALLBACK_MODELS = [
     'nvidia/nemotron-3.5-lightning:free',
@@ -100,7 +107,11 @@ export async function runAgentTurn(params: {
 
   async function createCompletionWithFallback() {
     const pool =
-      llmConfig.provider === 'openrouter' ? OPENROUTER_FALLBACK_MODELS : GROQ_FALLBACK_MODELS;
+      llmConfig.provider === 'gemini'
+        ? GEMINI_FALLBACK_MODELS
+        : llmConfig.provider === 'openrouter'
+          ? OPENROUTER_FALLBACK_MODELS
+          : GROQ_FALLBACK_MODELS;
     const candidates = [activeModel, ...pool.filter((m) => m !== activeModel)];
 
     let lastErr: unknown;
@@ -112,7 +123,7 @@ export async function runAgentTurn(params: {
           tools: TOOL_DEFINITIONS,
           tool_choice: 'auto',
           temperature: 0.45,
-          max_tokens: llmConfig.provider === 'openrouter' ? 8192 : 6000,
+          max_tokens: llmConfig.provider === 'groq' ? 6000 : 8192,
         });
         activeModel = candidate;
         return res;
@@ -124,8 +135,10 @@ export async function runAgentTurn(params: {
           msg.includes('413') ||
           msg.includes('402') ||
           msg.includes('404') ||
+          msg.includes('503') ||
           msg.toLowerCase().includes('rate limit') ||
           msg.toLowerCase().includes('too large') ||
+          msg.toLowerCase().includes('high demand') ||
           msg.toLowerCase().includes('provider returned error')
         ) {
           console.warn(`[Model Fallback] ${candidate} failed (${msg.slice(0, 90)}), trying next...`);

@@ -39,7 +39,7 @@ export interface Space {
   updatedAt: string;
 }
 
-export type ProviderId = 'groq' | 'openrouter';
+export type ProviderId = 'gemini' | 'groq' | 'openrouter';
 
 export interface Skill {
   slug: string;
@@ -51,6 +51,7 @@ export interface Skill {
 export interface HealthInfo {
   ok: boolean;
   providers: {
+    gemini: { ready: boolean; model: string };
     groq: { ready: boolean; model: string };
     openrouter: { ready: boolean; model: string };
   };

@@ -32,6 +32,10 @@ app.use(
 );
 
 const PROVIDER_DEFAULTS: Record<ProviderId, { baseUrl: string; model: string }> = {
+  gemini: {
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+    model: 'gemini-3.5-flash-lite',
+  },
   groq: {
     baseUrl: 'https://api.groq.com/openai/v1',
     model: 'openai/gpt-oss-20b',
@@ -43,26 +47,40 @@ const PROVIDER_DEFAULTS: Record<ProviderId, { baseUrl: string; model: string }> 
 };
 
 function resolveLlmConfig(providerInput?: string): LlmConfig {
-  const provider: ProviderId = providerInput === 'openrouter' ? 'openrouter' : 'groq';
+  const provider: ProviderId =
+    providerInput === 'groq' || providerInput === 'openrouter' || providerInput === 'gemini'
+      ? providerInput
+      : 'gemini';
+  const geminiApiKey = process.env.GEMINI_API_KEY || '';
   const groqApiKey = process.env.GROQ_API_KEY || process.env.LLM_API_KEY || '';
   const openrouterApiKey = process.env.OPENROUTER_API_KEY || '';
+
+  const apiKey =
+    provider === 'gemini'
+      ? geminiApiKey
+      : provider === 'openrouter'
+        ? openrouterApiKey
+        : groqApiKey;
 
   return {
     provider,
     baseUrl: PROVIDER_DEFAULTS[provider].baseUrl,
     model: PROVIDER_DEFAULTS[provider].model,
-    apiKey: provider === 'openrouter' ? openrouterApiKey : groqApiKey,
+    apiKey,
+    geminiApiKey,
     groqApiKey,
     openrouterApiKey,
   };
 }
 
 app.get('/api/health', (c) => {
+  const geminiReady = Boolean(process.env.GEMINI_API_KEY);
   const groqReady = Boolean(process.env.GROQ_API_KEY || process.env.LLM_API_KEY);
   const openrouterReady = Boolean(process.env.OPENROUTER_API_KEY);
   return c.json({
     ok: true,
     providers: {
+      gemini: { ready: geminiReady, model: PROVIDER_DEFAULTS.gemini.model },
       groq: { ready: groqReady, model: PROVIDER_DEFAULTS.groq.model },
       openrouter: { ready: openrouterReady, model: PROVIDER_DEFAULTS.openrouter.model },
     },
@@ -127,7 +145,7 @@ app.post('/api/spaces/:id/chat', async (c) => {
     return c.json({ error: 'Message is required' }, 400);
   }
 
-  const llmConfig = resolveLlmConfig(typeof body.provider === 'string' ? body.provider : 'groq');
+  const llmConfig = resolveLlmConfig(typeof body.provider === 'string' ? body.provider : 'gemini');
 
   return streamSSE(c, async (stream) => {
     await runAgentTurn({

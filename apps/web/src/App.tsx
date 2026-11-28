@@ -26,16 +26,16 @@ import { CanvasStage } from './components/CanvasStage';
 import { MemoryModal } from './components/MemoryModal';
 import type { ChatMessage, HealthInfo, ProviderId, Space, ToolEvent } from './types';
 
-const PROVIDER_STORAGE_KEY = 'openbrowser_provider';
+const PROVIDER_STORAGE_KEY = 'openbrowser_provider_v2';
 
 function loadStoredProvider(): ProviderId {
   try {
     const saved = localStorage.getItem(PROVIDER_STORAGE_KEY);
-    if (saved === 'groq' || saved === 'openrouter') return saved;
+    if (saved === 'gemini' || saved === 'groq' || saved === 'openrouter') return saved;
   } catch {
     // ignore
   }
-  return 'openrouter';
+  return 'gemini';
 }
 
 function ToolBadge({ event }: { event: ToolEvent }) {
@@ -310,28 +310,39 @@ export default function App() {
               <Zap className="w-3 h-3 text-indigo-400" />
               Провайдер AI
             </div>
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900 border border-zinc-800">
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-zinc-900 border border-zinc-800">
+              <button
+                type="button"
+                onClick={() => handleChangeProvider('gemini')}
+                className={`py-1.5 rounded-lg text-[11px] font-medium transition ${
+                  provider === 'gemini'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                Gemini
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChangeProvider('openrouter')}
+                className={`py-1.5 rounded-lg text-[11px] font-medium transition ${
+                  provider === 'openrouter'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                OpenR
+              </button>
               <button
                 type="button"
                 onClick={() => handleChangeProvider('groq')}
-                className={`py-1.5 rounded-lg text-xs font-medium transition ${
+                className={`py-1.5 rounded-lg text-[11px] font-medium transition ${
                   provider === 'groq'
                     ? 'bg-indigo-600 text-white shadow-sm'
                     : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 Groq
-              </button>
-              <button
-                type="button"
-                onClick={() => handleChangeProvider('openrouter')}
-                className={`py-1.5 rounded-lg text-xs font-medium transition ${
-                  provider === 'openrouter'
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                OpenRouter
               </button>
             </div>
           </div>
@@ -373,9 +384,11 @@ export default function App() {
               <span className="text-xs font-medium text-zinc-200">Агент</span>
             </div>
             <span className="text-[11px] font-mono text-zinc-400 bg-zinc-900 border border-zinc-800 px-2 py-0.5 rounded-md truncate max-w-[210px]">
-              {provider === 'groq'
-                ? `Groq · ${health?.providers.groq.model || 'gpt-oss-20b'}`
-                : `OpenRouter · ${health?.providers.openrouter.model || 'gemma-4-31b'}`}
+              {provider === 'gemini'
+                ? `Gemini · ${health?.providers.gemini.model || '3.5-flash-lite'}`
+                : provider === 'groq'
+                  ? `Groq · ${health?.providers.groq.model || 'gpt-oss-20b'}`
+                  : `OpenRouter · ${health?.providers.openrouter.model || 'nemotron-3.5'}`}
             </span>
           </div>
 
