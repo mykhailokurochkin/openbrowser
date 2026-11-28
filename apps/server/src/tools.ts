@@ -2,7 +2,7 @@ import * as cheerio from 'cheerio';
 import crypto from 'node:crypto';
 import type { ChatCompletionTool } from 'openai/resources/chat/completions';
 import { appendMemory, saveSkill } from './store.js';
-import type { ClarifyingQuestion, Space, UiSnapshot } from './types.js';
+import type { ClarifyingQuestion, LlmConfig, Space, UiSnapshot } from './types.js';
 
 export const TOOL_DEFINITIONS: ChatCompletionTool[] = [
   {
@@ -139,9 +139,94 @@ export const TOOL_DEFINITIONS: ChatCompletionTool[] = [
   },
 ];
 
+interface SearchResultItem {
+  title: string;
+  url: string;
+  domain: string;
+  favicon: string;
+  price?: string;
+  snippet: string;
+}
+
+async function searchWithGroqBrowser(
+  query: string,
+  apiKey: string
+): Promise<SearchResultItem[]> {
+  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: 'openai/gpt-oss-120b',
+      max_tokens: 1800,
+      temperature: 0.1,
+      messages: [
+        {
+          role: 'user',
+          content: `Search the live web for: "${query}".
+Return ONLY a valid JSON array (no markdown fences, no extra text) of 6 to 8 real, currently available results from different real websites:
+[{"title": "...", "url": "https://...", "domain": "example.com", "price": "optional price string", "snippet": "concise real details/specs/price"}]`,
+        },
+      ],
+      tools: [{ type: 'browser_search' }],
+    }),
+    signal: AbortSignal.timeout(25000),
+  });
+
+  if (!res.ok) {
+    throw new Error(`Groq browser_search failed (${res.status})`);
+  }
+
+  const data = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const raw = data.choices?.[0]?.message?.content || '';
+  const jsonMatch = raw.match(/\[[\s\S]*\]/);
+  if (!jsonMatch) return [];
+
+  const parsed = JSON.parse(jsonMatch[0]) as Array<Record<string, unknown>>;
+  return parsed
+    .map((item) => {
+      const url = String(item.url || '').trim();
+      let domain = String(item.domain || '').trim();
+      if (!domain && url) {
+        try {
+          domain = new URL(url).hostname.replace(/^www\./, '');
+        } catch {
+          domain = '';
+        }
+      }
+      return {
+        title: String(item.title || domain || 'Result').trim(),
+        url,
+        domain,
+        favicon: domain ? `https://www.google.com/s2/favicons?domain=${domain}&sz=64` : '',
+        price: item.price ? String(item.price).trim() : undefined,
+        snippet: String(item.snippet || '').trim(),
+      };
+    })
+    .filter((r) => r.url.startsWith('http'));
+}
+
 async function searchWeb(
-  query: string
-): Promise<{ results: Array<{ title: string; url: string; domain: string; favicon: string; snippet: string }> }> {
+  query: string,
+  llmConfig?: LlmConfig
+): Promise<{ results: SearchResultItem[] }> {
+  // Primary: Groq native server-side browser_search (real live web results, zero bot-blocks!)
+  if (llmConfig?.apiKey && llmConfig.baseUrl.includes('groq.com')) {
+    try {
+      const groqResults = await searchWithGroqBrowser(query, llmConfig.apiKey);
+      if (groqResults.length > 0) {
+        return { results: groqResults };
+      }
+    } catch (err) {
+      console.error('[searchWithGroqBrowser fallback]', err);
+    }
+  }
+
+  // Fallback: DuckDuckGo HTML
   const url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
   const res = await fetch(url, {
     headers: {
@@ -158,7 +243,7 @@ async function searchWeb(
 
   const html = await res.text();
   const $ = cheerio.load(html);
-  const results: Array<{ title: string; url: string; domain: string; favicon: string; snippet: string }> = [];
+  const results: SearchResultItem[] = [];
 
   $('.result').each((_, el) => {
     if (results.length >= 8) return;
@@ -318,6 +403,7 @@ async function fetchPage(url: string): Promise<{
 
 export interface ToolExecutionContext {
   space: Space;
+  llmConfig: LlmConfig;
   onUiUpdated: (snapshot: UiSnapshot) => void;
   onAskUser: (question: ClarifyingQuestion) => void;
 }
@@ -363,7 +449,7 @@ export async function executeTool(
     case 'search_web': {
       const query = String(rawArgs.query || '').trim();
       if (!query) throw new Error('Missing query');
-      const data = await searchWeb(query);
+      const data = await searchWeb(query, ctx.llmConfig);
       return {
         output: JSON.stringify(data, null, 2),
         summary: `Знайшов ${data.results.length} результатів для "${query}"`,

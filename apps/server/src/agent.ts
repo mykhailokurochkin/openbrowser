@@ -205,6 +205,7 @@ export async function runAgentTurn(params: {
           const queuedEvents: StreamEvent[] = [];
           const result = await executeTool(fnName, parsedArgs, {
             space,
+            llmConfig,
             onUiUpdated: (snapshot) => {
               saveSpace(space);
               queuedEvents.push({
