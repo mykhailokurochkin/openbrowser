@@ -27,11 +27,13 @@ import { MemoryModal } from './components/MemoryModal';
 import { SettingsModal } from './components/SettingsModal';
 import type { ChatMessage, HealthInfo, LlmConfig, Space, ToolEvent } from './types';
 
-const CONFIG_STORAGE_KEY = 'canvasos_llm_config';
+const CONFIG_STORAGE_KEY = 'openbrowser_llm_config';
 
 function loadStoredConfig(): LlmConfig {
   try {
-    const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
+    const raw =
+      localStorage.getItem(CONFIG_STORAGE_KEY) ||
+      localStorage.getItem('canvasos_llm_config');
     if (raw) return JSON.parse(raw) as LlmConfig;
   } catch {
     // ignore
@@ -266,7 +268,7 @@ export default function App() {
             <div className="w-6 h-6 rounded-lg bg-indigo-600 flex items-center justify-center">
               <Layers className="w-3.5 h-3.5 text-white" />
             </div>
-            <span className="text-sm font-semibold tracking-tight">CanvasOS</span>
+            <span className="text-sm font-semibold tracking-tight">OpenBrowser</span>
           </div>
           <button
             onClick={handleCreateSpace}
@@ -430,7 +432,7 @@ export default function App() {
             )}
 
             {errorBanner && (
-              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-200">
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-200 break-words [overflow-wrap:anywhere]">
                 {errorBanner}
               </div>
             )}

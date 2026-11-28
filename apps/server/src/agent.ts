@@ -19,7 +19,7 @@ function buildSystemPrompt(space: Space): string {
     ? `\n## Current Active UI on Canvas\nTitle: ${currentSnapshot.title}\nHTML:\n\`\`\`html\n${currentSnapshot.html.slice(0, 12000)}\n\`\`\`\nWhen the user asks to modify, filter, or add to the current interface, update and preserve what is already working.`
     : '\n## Current Active UI on Canvas\nEmpty canvas — no UI rendered yet.';
 
-  return `You are CanvasOS, an AI-native Generative Workspace agent.
+  return `You are OpenBrowser, an AI-native Generative Browser & Workspace agent.
 Instead of dumping long walls of text in chat, your superpower is building live, interactive, tailored web interfaces directly on the user's canvas using the \`render_ui\` tool.
 
 ## How You Work
@@ -78,7 +78,7 @@ export async function runAgentTurn(params: {
     apiKey: llmConfig.apiKey,
     defaultHeaders: {
       'HTTP-Referer': 'http://localhost:5173',
-      'X-Title': 'CanvasOS AI Workspace',
+      'X-Title': 'OpenBrowser',
     },
   });
 
@@ -105,6 +105,7 @@ export async function runAgentTurn(params: {
         tools: TOOL_DEFINITIONS,
         tool_choice: 'auto',
         temperature: 0.4,
+        max_tokens: 4096,
       });
 
       const choice = completion.choices[0];

@@ -5,7 +5,7 @@ import type { Skill, Space } from './types.js';
 
 const ROOT_DIR = path.resolve(process.cwd(), '..', '..');
 const DATA_DIR = process.env.VERCEL
-  ? path.join('/tmp', 'canvasos-data')
+  ? path.join('/tmp', 'openbrowser-data')
   : path.join(ROOT_DIR, 'data');
 const SPACES_FILE = path.join(DATA_DIR, 'spaces.json');
 const MEMORY_DIR = path.join(DATA_DIR, 'memory');
