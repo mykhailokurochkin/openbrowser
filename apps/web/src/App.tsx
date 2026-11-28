@@ -27,7 +27,7 @@ import { MemoryModal } from './components/MemoryModal';
 import { SettingsModal } from './components/SettingsModal';
 import type { ChatMessage, HealthInfo, LlmConfig, Space, ToolEvent } from './types';
 
-const CONFIG_STORAGE_KEY = 'openbrowser_llm_config_v2';
+const CONFIG_STORAGE_KEY = 'openbrowser_llm_config_v3';
 
 function loadStoredConfig(): LlmConfig {
   try {
@@ -39,7 +39,7 @@ function loadStoredConfig(): LlmConfig {
   return {
     baseUrl: 'https://api.groq.com/openai/v1',
     apiKey: '',
-    model: 'openai/gpt-oss-120b',
+    model: 'qwen/qwen3.8-27b',
   };
 }
 

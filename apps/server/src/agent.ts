@@ -119,18 +119,46 @@ export async function runAgentTurn(params: {
   const toolEvents: ToolEvent[] = [];
   let clarifyingQuestion: ClarifyingQuestion | undefined;
   let finalAssistantText = '';
+  let didRenderUi = false;
+  let searchCallsUsed = 0;
+  let activeModel = llmConfig.model;
+  const GROQ_FALLBACK_MODELS = ['qwen/qwen3.8-27b', 'openai/gpt-oss-20b', 'openai/gpt-oss-120b'];
   const MAX_STEPS = 7;
+
+  async function createCompletionWithFallback() {
+    const candidates = llmConfig.baseUrl.includes('groq.com')
+      ? [activeModel, ...GROQ_FALLBACK_MODELS.filter((m) => m !== activeModel)]
+      : [activeModel];
+
+    let lastErr: unknown;
+    for (const candidate of candidates) {
+      try {
+        const res = await client.chat.completions.create({
+          model: candidate,
+          messages,
+          tools: TOOL_DEFINITIONS,
+          tool_choice: 'auto',
+          temperature: 0.4,
+          max_tokens: 8192,
+        });
+        activeModel = candidate;
+        return res;
+      } catch (err) {
+        lastErr = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes('429') || msg.toLowerCase().includes('rate limit')) {
+          console.warn(`[Model Fallback] ${candidate} hit 429, trying next model...`);
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw lastErr;
+  }
 
   try {
     for (let step = 0; step < MAX_STEPS; step++) {
-      const completion = await client.chat.completions.create({
-        model: llmConfig.model,
-        messages,
-        tools: TOOL_DEFINITIONS,
-        tool_choice: 'auto',
-        temperature: 0.4,
-        max_tokens: 8192,
-      });
+      const completion = await createCompletionWithFallback();
 
       const choice = completion.choices[0];
       if (!choice) {
@@ -202,11 +230,21 @@ export async function runAgentTurn(params: {
         await emit({ type: 'tool_start', id: eventId, name: fnName, args: safeArgsForUi });
 
         try {
+          if (fnName === 'search_web') {
+            searchCallsUsed++;
+            if (searchCallsUsed > 2) {
+              throw new Error(
+                'Search limit reached for this turn (max 2 searches). Use the results you already have and call render_ui now.'
+              );
+            }
+          }
+
           const queuedEvents: StreamEvent[] = [];
           const result = await executeTool(fnName, parsedArgs, {
             space,
             llmConfig,
             onUiUpdated: (snapshot) => {
+              didRenderUi = true;
               saveSpace(space);
               queuedEvents.push({
                 type: 'ui_updated',
@@ -283,7 +321,9 @@ export async function runAgentTurn(params: {
     }
 
     if (!finalAssistantText) {
-      finalAssistantText = 'Готово! Перевір оновлений інтерфейс на сцені.';
+      finalAssistantText = didRenderUi
+        ? 'Готово! Перевір оновлений інтерфейс на сцені.'
+        : 'Не вдалося зібрати інтерфейс за цей крок — спробуй уточнити запит або повторити ще раз.';
       await emit({ type: 'text_delta', content: finalAssistantText });
     }
 

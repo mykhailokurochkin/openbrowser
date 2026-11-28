@@ -152,62 +152,79 @@ async function searchWithGroqBrowser(
   query: string,
   apiKey: string
 ): Promise<SearchResultItem[]> {
-  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: 'openai/gpt-oss-120b',
-      max_tokens: 1800,
-      temperature: 0.1,
-      messages: [
-        {
-          role: 'user',
-          content: `Search the live web for: "${query}".
-Return ONLY a valid JSON array (no markdown fences, no extra text) of 6 to 8 real, currently available results from different real websites:
-[{"title": "...", "url": "https://...", "domain": "example.com", "price": "optional price string", "snippet": "concise real details/specs/price"}]`,
-        },
-      ],
-      tools: [{ type: 'browser_search' }],
-    }),
-    signal: AbortSignal.timeout(25000),
-  });
+  const modelsToTry = ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'];
+  let lastError: string | null = null;
 
-  if (!res.ok) {
-    throw new Error(`Groq browser_search failed (${res.status})`);
+  for (const model of modelsToTry) {
+    try {
+      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 1600,
+          temperature: 0.1,
+          messages: [
+            {
+              role: 'user',
+              content: `Search the live web for: "${query}".
+Return ONLY a valid JSON array (no markdown fences, no extra text) of 5 to 7 real, currently available results from different real websites:
+[{"title": "...", "url": "https://...", "domain": "example.com", "price": "optional price string", "snippet": "concise real details/specs/price"}]`,
+            },
+          ],
+          tools: [{ type: 'browser_search' }],
+        }),
+        signal: AbortSignal.timeout(35000),
+      });
+
+      if (!res.ok) {
+        lastError = `${model} HTTP ${res.status}`;
+        continue;
+      }
+
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const raw = data.choices?.[0]?.message?.content || '';
+      const jsonMatch = raw.match(/\[[\s\S]*\]/);
+      if (!jsonMatch) continue;
+
+      const parsed = JSON.parse(jsonMatch[0]) as Array<Record<string, unknown>>;
+      const cleaned = parsed
+        .map((item) => {
+          const url = String(item.url || '').trim();
+          let domain = String(item.domain || '').trim();
+          if (!domain && url) {
+            try {
+              domain = new URL(url).hostname.replace(/^www\./, '');
+            } catch {
+              domain = '';
+            }
+          }
+          return {
+            title: String(item.title || domain || 'Result').trim(),
+            url,
+            domain,
+            favicon: domain ? `https://www.google.com/s2/favicons?domain=${domain}&sz=64` : '',
+            price: item.price ? String(item.price).trim() : undefined,
+            snippet: String(item.snippet || '').trim(),
+          };
+        })
+        .filter((r) => r.url.startsWith('http'));
+
+      if (cleaned.length > 0) return cleaned;
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
   }
 
-  const data = (await res.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-  const raw = data.choices?.[0]?.message?.content || '';
-  const jsonMatch = raw.match(/\[[\s\S]*\]/);
-  if (!jsonMatch) return [];
-
-  const parsed = JSON.parse(jsonMatch[0]) as Array<Record<string, unknown>>;
-  return parsed
-    .map((item) => {
-      const url = String(item.url || '').trim();
-      let domain = String(item.domain || '').trim();
-      if (!domain && url) {
-        try {
-          domain = new URL(url).hostname.replace(/^www\./, '');
-        } catch {
-          domain = '';
-        }
-      }
-      return {
-        title: String(item.title || domain || 'Result').trim(),
-        url,
-        domain,
-        favicon: domain ? `https://www.google.com/s2/favicons?domain=${domain}&sz=64` : '',
-        price: item.price ? String(item.price).trim() : undefined,
-        snippet: String(item.snippet || '').trim(),
-      };
-    })
-    .filter((r) => r.url.startsWith('http'));
+  if (lastError) {
+    console.error('[searchWithGroqBrowser error]', lastError);
+  }
+  return [];
 }
 
 async function searchWeb(
