@@ -50,6 +50,28 @@ export const TOOL_DEFINITIONS: ChatCompletionTool[] = [
   {
     type: 'function',
     function: {
+      name: 'search_places',
+      description:
+        'Find REAL local businesses/places (pizzerias, cafes, restaurants, bars, shops, hotels) in ANY city or small town using OpenStreetMap (Nominatim + Overpass). ALWAYS call this FIRST when the user asks about local food, pizza, cafes, or places in a specific city/town!',
+      parameters: {
+        type: 'object',
+        properties: {
+          city: {
+            type: 'string',
+            description: 'City or town name (e.g. "Бурштин Україна", "Львів Україна", "Київ")',
+          },
+          category: {
+            type: 'string',
+            description: 'What kind of places: "pizza", "restaurant", "cafe", "food", "hotel", "pharmacy", "bar"',
+          },
+        },
+        required: ['city'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'search_web',
       description:
         'Search the web using DuckDuckGo to find real websites, stores, menus, product listings, prices, and reviews.',
@@ -324,6 +346,98 @@ export const TOOL_DEFINITIONS: ChatCompletionTool[] = [
     },
   },
 ];
+
+interface LocalPlace {
+  name: string;
+  amenity: string;
+  cuisine?: string;
+  address?: string;
+  phone?: string;
+  website?: string;
+  instagram?: string;
+  hours?: string;
+  mapsUrl: string;
+}
+
+async function searchPlaces(city: string, category = 'food'): Promise<{ city: string; places: LocalPlace[] }> {
+  const geoRes = await fetch(
+    `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(city)}`,
+    {
+      headers: { 'User-Agent': 'OpenBrowser/1.0 (https://openbrowser-nine.vercel.app)' },
+      signal: AbortSignal.timeout(10000),
+    }
+  );
+  if (!geoRes.ok) throw new Error(`Geocoding failed (${geoRes.status})`);
+  const geo = (await geoRes.json()) as Array<{ display_name: string; lat: string; lon: string }>;
+  if (!geo.length) {
+    return { city, places: [] };
+  }
+
+  const { lat, lon, display_name } = geo[0];
+  const catLower = category.toLowerCase();
+  const amenityFilter =
+    catLower.includes('hotel') || catLower.includes('житло')
+      ? '["tourism"~"hotel|hostel|guest_house|motel"]'
+      : catLower.includes('pharm') || catLower.includes('аптек')
+        ? '["amenity"="pharmacy"]'
+        : '["amenity"~"restaurant|cafe|fast_food|bar|pub"]';
+
+  const overpassQuery = `[out:json][timeout:15];(node${amenityFilter}(around:4500,${lat},${lon});way${amenityFilter}(around:4500,${lat},${lon}););out center tags;`;
+  const ovRes = await fetch('https://overpass-api.de/api/interpreter', {
+    method: 'POST',
+    body: `data=${encodeURIComponent(overpassQuery)}`,
+    headers: { 'User-Agent': 'OpenBrowser/1.0 (https://openbrowser-nine.vercel.app)' },
+    signal: AbortSignal.timeout(18000),
+  });
+  if (!ovRes.ok) throw new Error(`Overpass failed (${ovRes.status})`);
+  const ov = (await ovRes.json()) as {
+    elements?: Array<{
+      lat?: number;
+      lon?: number;
+      center?: { lat: number; lon: number };
+      tags?: Record<string, string>;
+    }>;
+  };
+
+  const seenNames = new Set<string>();
+  const places: LocalPlace[] = [];
+
+  for (const el of ov.elements || []) {
+    const tags = el.tags || {};
+    const name = (tags.name || tags['name:uk'] || '').trim();
+    if (!name || seenNames.has(name.toLowerCase())) continue;
+    seenNames.add(name.toLowerCase());
+
+    const street = tags['addr:street'];
+    const house = tags['addr:housenumber'];
+    const address = street ? (house ? `${street}, ${house}` : street) : undefined;
+    const website = tags.website || tags['contact:website'];
+    const instagram = tags['contact:instagram'] || tags.instagram;
+
+    places.push({
+      name,
+      amenity: tags.amenity || tags.tourism || 'place',
+      cuisine: tags.cuisine,
+      address,
+      phone: tags.phone || tags['contact:phone'],
+      website,
+      instagram,
+      hours: tags.opening_hours,
+      mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${name} ${city}`)}`,
+    });
+  }
+
+  // Prioritize exact category matches (e.g. pizza first when searching pizza!)
+  if (catLower.includes('pizz') || catLower.includes('піц')) {
+    places.sort((a, b) => {
+      const aMatch = /pizz|піц/i.test(`${a.name} ${a.cuisine || ''}`) ? 0 : 1;
+      const bMatch = /pizz|піц/i.test(`${b.name} ${b.cuisine || ''}`) ? 0 : 1;
+      return aMatch - bMatch;
+    });
+  }
+
+  return { city: display_name, places: places.slice(0, 18) };
+}
 
 interface SearchResultItem {
   title: string;
@@ -651,12 +765,31 @@ export async function executeTool(
       };
     }
 
+    case 'search_places': {
+      const city = String(rawArgs.city || '').trim();
+      const category = String(rawArgs.category || 'food').trim();
+      if (!city) throw new Error('Missing city');
+      const data = await searchPlaces(city, category);
+      return {
+        output: JSON.stringify(data, null, 2),
+        summary: `Знайшов ${data.places.length} реальних закладів у "${city}"`,
+      };
+    }
+
     case 'search_web': {
       const query = String(rawArgs.query || '').trim();
       if (!query) throw new Error('Missing query');
       const data = await searchWeb(query, ctx.llmConfig);
+      const output =
+        data.results.length === 0
+          ? JSON.stringify({
+              results: [],
+              warning:
+                '0 web results found. NEVER invent fake store names, fake prices, or fake Unsplash photos. Use search_places for local towns or tell the user honestly.',
+            })
+          : JSON.stringify(data, null, 2);
       return {
-        output: JSON.stringify(data, null, 2),
+        output,
         summary: `Знайшов ${data.results.length} результатів для "${query}"`,
       };
     }
@@ -692,6 +825,11 @@ export async function executeTool(
               : typeof item.price === 'string'
                 ? Number(item.price.replace(/[^\d.]/g, '')) || undefined
                 : undefined;
+          const rawImg = item.image ? String(item.image).trim() : '';
+          const isFakeStockImage =
+            /unsplash\.com|pexels\.com|pixabay\.com|placeholder\.com|picsum\.photos|via\.placeholder/i.test(
+              rawImg
+            );
           return {
             id: String(item.id || `item-${idx + 1}`),
             title: String(item.title || `Варіант ${idx + 1}`),
@@ -699,7 +837,7 @@ export async function executeTool(
             domain: domain || 'example.com',
             price: priceNum,
             priceLabel: item.priceLabel ? String(item.priceLabel) : undefined,
-            image: item.image ? String(item.image) : undefined,
+            image: rawImg && !isFakeStockImage ? rawImg : undefined,
             url: item.url ? String(item.url) : undefined,
             badge: item.badge ? String(item.badge) : undefined,
             rating: typeof item.rating === 'number' ? item.rating : undefined,
