@@ -60,6 +60,11 @@ export const TOOL_DEFINITIONS: ChatCompletionTool[] = [
             type: 'string',
             description: 'City or town name (e.g. "Бурштин Україна", "Львів Україна", "Київ")',
           },
+          area: {
+            type: 'string',
+            description:
+              'Optional district, neighborhood, or street for large cities (e.g. "Поділ", "вул. Хрещатик", "Центр")',
+          },
           category: {
             type: 'string',
             description: 'What kind of places: "pizza", "restaurant", "cafe", "food", "hotel", "pharmacy", "bar"',
@@ -359,9 +364,14 @@ interface LocalPlace {
   mapsUrl: string;
 }
 
-async function searchPlaces(city: string, category = 'food'): Promise<{ city: string; places: LocalPlace[] }> {
+async function searchPlaces(
+  city: string,
+  category = 'food',
+  area?: string
+): Promise<{ city: string; places: LocalPlace[] }> {
+  const geoQuery = area ? `${area}, ${city}` : city;
   const geoRes = await fetch(
-    `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(city)}`,
+    `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(geoQuery)}`,
     {
       headers: { 'User-Agent': 'OpenBrowser/1.0 (https://openbrowser-nine.vercel.app)' },
       signal: AbortSignal.timeout(10000),
@@ -370,10 +380,11 @@ async function searchPlaces(city: string, category = 'food'): Promise<{ city: st
   if (!geoRes.ok) throw new Error(`Geocoding failed (${geoRes.status})`);
   const geo = (await geoRes.json()) as Array<{ display_name: string; lat: string; lon: string }>;
   if (!geo.length) {
-    return { city, places: [] };
+    return { city: geoQuery, places: [] };
   }
 
   const { lat, lon, display_name } = geo[0];
+  const radius = area ? 2000 : 4500;
   const catLower = category.toLowerCase();
   const amenityFilter =
     catLower.includes('hotel') || catLower.includes('житло')
@@ -382,7 +393,7 @@ async function searchPlaces(city: string, category = 'food'): Promise<{ city: st
         ? '["amenity"="pharmacy"]'
         : '["amenity"~"restaurant|cafe|fast_food|bar|pub"]';
 
-  const overpassQuery = `[out:json][timeout:15];(node${amenityFilter}(around:4500,${lat},${lon});way${amenityFilter}(around:4500,${lat},${lon}););out center tags;`;
+  const overpassQuery = `[out:json][timeout:15];(node${amenityFilter}(around:${radius},${lat},${lon});way${amenityFilter}(around:${radius},${lat},${lon}););out center tags;`;
   const ovRes = await fetch('https://overpass-api.de/api/interpreter', {
     method: 'POST',
     body: `data=${encodeURIComponent(overpassQuery)}`,
@@ -518,7 +529,7 @@ Return ONLY a valid JSON array (no markdown fences, no extra text) of 10 to 14 d
             snippet: String(item.snippet || '').trim(),
           };
         })
-        .filter((r) => r.url.startsWith('http'));
+        .filter((r) => r.url.startsWith('http') && !/exa\.ai/i.test(r.url));
 
       if (cleaned.length > 0) return cleaned;
     } catch (err) {
@@ -771,12 +782,14 @@ export async function executeTool(
 
     case 'search_places': {
       const city = String(rawArgs.city || '').trim();
+      const area = rawArgs.area ? String(rawArgs.area).trim() : undefined;
       const category = String(rawArgs.category || 'food').trim();
       if (!city) throw new Error('Missing city');
-      const data = await searchPlaces(city, category);
+      const data = await searchPlaces(city, category, area);
+      const placeLabel = area ? `${city} (${area})` : city;
       return {
         output: JSON.stringify(data, null, 2),
-        summary: `Знайшов ${data.places.length} реальних закладів у "${city}"`,
+        summary: `Знайшов ${data.places.length} реальних закладів у "${placeLabel}"`,
       };
     }
 

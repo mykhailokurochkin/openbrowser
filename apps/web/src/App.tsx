@@ -85,6 +85,73 @@ function ToolBadge({ event }: { event: ToolEvent }) {
   );
 }
 
+function formatUserActionDisplay(content: string): string {
+  if (!content.startsWith('[UI Action:')) return content;
+  try {
+    const actionMatch = content.match(/^\[UI Action:\s*([^\]]+)\]/);
+    const action = actionMatch ? actionMatch[1].trim() : '';
+    const jsonIdx = content.indexOf('Дані:');
+    const payload = jsonIdx >= 0 ? JSON.parse(content.slice(jsonIdx + 5).trim()) : null;
+
+    if (action === 'compare_selected' && Array.isArray(payload?.items)) {
+      const names = payload.items.map((i: { title?: string }) => i.title).filter(Boolean);
+      return `⚖️ Порівняти обрані: ${names.join(' vs ')}`;
+    }
+    if (action === 'inspect_item' && payload?.title) {
+      return `🔍 Детальніше про: ${payload.title}`;
+    }
+    if (action === 'fix_ui_error') {
+      return '🔧 Виправити помилку в інтерфейсі';
+    }
+  } catch {
+    // fallback to raw
+  }
+  return content;
+}
+
+function FormattedChatText({ text, isUser }: { text: string; isUser: boolean }) {
+  const display = isUser ? formatUserActionDisplay(text) : text;
+  const lines = display.split('\n');
+
+  const renderInline = (line: string) => {
+    const parts = line.split(/(\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^)]+\))/g);
+    return parts.map((part, idx) => {
+      if (part.startsWith('**') && part.endsWith('**')) {
+        return (
+          <strong key={idx} className="font-semibold text-white">
+            {part.slice(2, -2)}
+          </strong>
+        );
+      }
+      const linkMatch = part.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);
+      if (linkMatch) {
+        return (
+          <a
+            key={idx}
+            href={linkMatch[2]}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-indigo-300 underline underline-offset-2 hover:text-indigo-200 break-all"
+          >
+            {linkMatch[1]}
+          </a>
+        );
+      }
+      return <span key={idx}>{part}</span>;
+    });
+  };
+
+  return (
+    <div className="space-y-1 break-words [overflow-wrap:anywhere]">
+      {lines.map((line, i) => (
+        <div key={i} className={line.trim() === '' ? 'h-1.5' : ''}>
+          {renderInline(line)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function App() {
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [activeSpaceId, setActiveSpaceId] = useState<string | null>(null);
@@ -423,13 +490,13 @@ export default function App() {
                     </div>
                   )}
                   <div
-                    className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
+                    className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed break-words [overflow-wrap:anywhere] ${
                       msg.role === 'user'
                         ? 'bg-indigo-600 text-white rounded-br-sm'
                         : 'bg-zinc-900 border border-zinc-800 text-zinc-200 rounded-bl-sm'
                     }`}
                   >
-                    {msg.content}
+                    <FormattedChatText text={msg.content} isUser={msg.role === 'user'} />
                   </div>
                   {msg.clarifyingQuestion && (
                     <div className="w-full flex flex-wrap gap-1.5 mt-1">
@@ -470,8 +537,8 @@ export default function App() {
                   </div>
                 )}
                 {liveText ? (
-                  <div className="max-w-[92%] rounded-2xl rounded-bl-sm px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap bg-zinc-900 border border-zinc-800 text-zinc-200">
-                    {liveText}
+                  <div className="max-w-[92%] rounded-2xl rounded-bl-sm px-3.5 py-2.5 text-xs leading-relaxed break-words [overflow-wrap:anywhere] bg-zinc-900 border border-zinc-800 text-zinc-200">
+                    <FormattedChatText text={liveText} isUser={false} />
                   </div>
                 ) : (
                   isStreaming &&
