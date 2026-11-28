@@ -105,7 +105,7 @@ export async function runAgentTurn(params: {
         tools: TOOL_DEFINITIONS,
         tool_choice: 'auto',
         temperature: 0.4,
-        max_tokens: 4096,
+        max_tokens: 8192,
       });
 
       const choice = completion.choices[0];

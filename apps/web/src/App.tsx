@@ -27,21 +27,19 @@ import { MemoryModal } from './components/MemoryModal';
 import { SettingsModal } from './components/SettingsModal';
 import type { ChatMessage, HealthInfo, LlmConfig, Space, ToolEvent } from './types';
 
-const CONFIG_STORAGE_KEY = 'openbrowser_llm_config';
+const CONFIG_STORAGE_KEY = 'openbrowser_llm_config_v2';
 
 function loadStoredConfig(): LlmConfig {
   try {
-    const raw =
-      localStorage.getItem(CONFIG_STORAGE_KEY) ||
-      localStorage.getItem('canvasos_llm_config');
+    const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
     if (raw) return JSON.parse(raw) as LlmConfig;
   } catch {
     // ignore
   }
   return {
-    baseUrl: 'https://openrouter.ai/api/v1',
+    baseUrl: 'https://api.groq.com/openai/v1',
     apiKey: '',
-    model: 'qwen/qwen3-coder:free',
+    model: 'openai/gpt-oss-120b',
   };
 }
 

@@ -33,9 +33,9 @@ app.use(
 
 function getDefaultLlmConfig(): LlmConfig {
   return {
-    baseUrl: process.env.LLM_BASE_URL || 'https://openrouter.ai/api/v1',
+    baseUrl: process.env.LLM_BASE_URL || 'https://api.groq.com/openai/v1',
     apiKey: process.env.LLM_API_KEY || '',
-    model: process.env.LLM_MODEL || 'qwen/qwen3-coder:free',
+    model: process.env.LLM_MODEL || 'openai/gpt-oss-120b',
   };
 }
 

@@ -11,26 +11,26 @@ interface SettingsModalProps {
 
 const PRESETS = [
   {
+    id: 'groq',
+    label: 'Groq (Free & Fast)',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    model: 'openai/gpt-oss-120b',
+    models: ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b'],
+    keyHint: 'gsk_...',
+    keyUrl: 'https://console.groq.com/keys',
+  },
+  {
     id: 'openrouter',
-    label: 'OpenRouter (Free Qwen)',
+    label: 'OpenRouter (Free)',
     baseUrl: 'https://openrouter.ai/api/v1',
-    model: 'qwen/qwen3-coder:free',
+    model: 'nvidia/nemotron-3-ultra-550b-a55b:free',
     models: [
-      'qwen/qwen3-coder:free',
-      'qwen/qwen3-next-80b-a3b-instruct:free',
+      'nvidia/nemotron-3-ultra-550b-a55b:free',
+      'google/gemma-4-31b-it:free',
       'openrouter/free',
     ],
     keyHint: 'sk-or-v1-...',
     keyUrl: 'https://openrouter.ai/keys',
-  },
-  {
-    id: 'groq',
-    label: 'Groq (Free & Fast)',
-    baseUrl: 'https://api.groq.com/openai/v1',
-    model: 'llama-3.3-70b-versatile',
-    models: ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant'],
-    keyHint: 'gsk_...',
-    keyUrl: 'https://console.groq.com/keys',
   },
 ];
 
