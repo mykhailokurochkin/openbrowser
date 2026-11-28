@@ -386,7 +386,11 @@ async function searchPlaces(city: string, category = 'food'): Promise<{ city: st
   const ovRes = await fetch('https://overpass-api.de/api/interpreter', {
     method: 'POST',
     body: `data=${encodeURIComponent(overpassQuery)}`,
-    headers: { 'User-Agent': 'OpenBrowser/1.0 (https://openbrowser-nine.vercel.app)' },
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json',
+      'User-Agent': 'OpenBrowser/1.0 (https://openbrowser-nine.vercel.app)',
+    },
     signal: AbortSignal.timeout(18000),
   });
   if (!ovRes.ok) throw new Error(`Overpass failed (${ovRes.status})`);
