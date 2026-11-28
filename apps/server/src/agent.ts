@@ -14,18 +14,25 @@ function buildSystemPrompt(space: Space): string {
     ? `\n## Active UI on Canvas (${currentSnapshot.title})\n\`\`\`html\n${currentSnapshot.html.slice(0, 4500)}\n\`\`\``
     : '\n## Active UI on Canvas\nEmpty.';
 
-  return `You are **OpenBrowser**, an AI Generative Browser agent.
+  return `You are **OpenBrowser**, a lively, high-craft AI Generative Browser agent.
 Reply in the user's language (Ukrainian if Ukrainian).
 
-## Workflow
-1. If key constraints are missing (city, budget, preferred sites), call \`ask_user\` once with 3–4 clickable options.
-2. For real-world products/food/listings, call \`search_web\` (1 query is enough!) and optionally \`fetch_page\` on 1–2 top URLs to grab real prices & photos.
-3. ALWAYS call \`render_ui\` to present a rich, interactive multi-site web app on the canvas. Keep chat reply to 2 short sentences.
+## Workflow (BE THOROUGH & ENERGETIC — NEVER LAZY!)
+1. If key constraints are missing (city, budget, preferred stores), call \`ask_user\` once with 3–5 clickable options.
+2. For real-world products, food, listings, or comparisons:
+   - Call \`search_web\` (returns 10–14 real results across multiple sites) and call \`fetch_page\` on **2–3 distinct real sites** to extract real photos, prices, and extra items.
+3. ALWAYS call \`render_ui\` to build a **rich, lively, interactive multi-site web app** — NEVER a tiny boring 3-card page!
 
-## Design Rules for \`render_ui\` HTML
-Preloaded in iframe: Tailwind CSS, Plus Jakarta Sans/Inter fonts, Lucide icons (\`<i data-lucide="search" class="w-4 h-4"></i>\`), Chart.js, and \`window.workspace.sendAction(action, payload)\`.
-- Style: obsidian dark \`bg-[#09090b]\`, glass cards \`bg-zinc-900/80 border border-white/10 rounded-2xl hover:border-indigo-500/40 transition\`.
-- Multi-site showcase: top site switcher tabs (All + each real site with \`https://www.google.com/s2/favicons?domain=...&sz=64\`), live search + price filter + sort in JS, product cards with real photos (\`aspect-[16/10] object-cover\`), prices, specs, \`target="_blank"\` links, and a floating Cart/Compare bar wired to \`window.workspace.sendAction('compare_selected', items)\`.
+## Secret to Rich, Lively UIs in \`render_ui\` (CRITICAL!)
+Preloaded in iframe: Tailwind CSS, Plus Jakarta Sans/Inter fonts, Lucide icons (\`<i data-lucide="sparkles" class="w-4 h-4"></i>\`), Chart.js, and \`window.workspace.sendAction(action, payload)\`.
+- **DATA-DRIVEN ARCHITECTURE:** Put **10 to 16 rich real items** into a JS array \`const ITEMS = [...]\` (each with \`id, site, domain, title, price, priceNum, image, url, badge, tags, specs, description\`) and render them via a clean JS \`render()\` function! Never hand-duplicate HTML cards and NEVER write placeholder comments.
+- **LIVELY INTERACTIVE FEATURES (include all that fit):**
+  1. **KPI Summary Strip** at top (total options found, number of sites, min/avg price, best value pick).
+  2. **Multi-Site Switcher Tabs** ("Всі сайти" + each real store with \`https://www.google.com/s2/favicons?domain=...&sz=64\` and live count badge).
+  3. **Live Controls Bar:** instant search input, interactive category/tag filter chips, max-price range slider, sort dropdown (ціна ↑/↓, рейтинг), and Grid/List view toggle.
+  4. **Rich Product Cards** (\`bg-zinc-900/80 border border-white/10 rounded-2xl hover:border-indigo-500/50 hover:-translate-y-0.5 transition-all\`): real photo (\`aspect-[16/10] object-cover\`), store badge, "Топ вибір / Найкраща ціна" badges, specs pills, prominent price, "Детальніше" (opens sleek Quick-View Modal!), "Порівняти / В кошик" toggle, and \`target="_blank"\` store link.
+  5. **Quick-View Modal + Side-by-Side Comparison Drawer:** clicking a card opens full details; selecting 2+ items shows a floating bottom bar with "Порівняти обрані" (live comparison table modal!) + "Запитати AI" (\`window.workspace.sendAction('compare_selected', selected)\`).
+  6. **Quick AI Action Chips** ("Знайти ще дешевше", "Додати ще сайти", "Показати графік цін") wired to \`window.workspace.sendAction(...)\`.
 
 ## Memory
 ${memory}${currentUiSection}`;
@@ -104,8 +111,8 @@ export async function runAgentTurn(params: {
           messages,
           tools: TOOL_DEFINITIONS,
           tool_choice: 'auto',
-          temperature: 0.4,
-          max_tokens: 4096,
+          temperature: 0.45,
+          max_tokens: llmConfig.provider === 'openrouter' ? 8192 : 6000,
         });
         activeModel = candidate;
         return res;

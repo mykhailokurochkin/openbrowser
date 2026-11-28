@@ -165,15 +165,15 @@ async function searchWithGroqBrowser(
         },
         body: JSON.stringify({
           model,
-          max_tokens: 1200,
-          temperature: 0.1,
+          max_tokens: 2600,
+          temperature: 0.15,
           reasoning_effort: 'low',
           messages: [
             {
               role: 'user',
-              content: `Search the live web for: "${query}".
-Return ONLY a valid JSON array (no markdown fences, no extra text) of 5 real results from different websites:
-[{"title":"...","url":"https://...","domain":"example.com","price":"optional","snippet":"short specs/price"}]`,
+              content: `Search the live web thoroughly for: "${query}".
+Return ONLY a valid JSON array (no markdown fences, no extra text) of 10 to 14 diverse, real, currently available results across MULTIPLE different websites/stores (include real product/menu items, exact prices, specs, ratings if available):
+[{"title":"...","url":"https://...","domain":"example.com","price":"exact price if found","snippet":"rich real details, specs, ingredients or condition"}]`,
             },
           ],
           tools: [{ type: 'browser_search' }],
@@ -366,7 +366,7 @@ async function fetchPage(url: string): Promise<{
     }
 
     $('img').each((_, el) => {
-      if (images.length >= 6) return;
+      if (images.length >= 10) return;
       const src =
         $(el).attr('src') ||
         $(el).attr('data-src') ||
@@ -383,12 +383,12 @@ async function fetchPage(url: string): Promise<{
     });
 
     $('script, style, noscript, svg, iframe').remove();
-    fallbackBodyText = $('body').text().replace(/\s+/g, ' ').trim().slice(0, 1800);
+    fallbackBodyText = $('body').text().replace(/\s+/g, ' ').trim().slice(0, 2600);
   }
 
   let markdown =
     jinaResult.status === 'fulfilled' && jinaResult.value.trim().length > 100
-      ? jinaResult.value.slice(0, 1800)
+      ? jinaResult.value.slice(0, 2600)
       : fallbackBodyText;
 
   if (!markdown) {
@@ -396,11 +396,11 @@ async function fetchPage(url: string): Promise<{
   }
 
   // Also capture markdown image links if HTML didn't yield enough (e.g. JS-rendered SPA)
-  if (images.length < 4) {
+  if (images.length < 6) {
     const mdImgRegex = /!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g;
     const seen = new Set(images.map((i) => i.url));
     let match: RegExpExecArray | null;
-    while ((match = mdImgRegex.exec(markdown)) !== null && images.length < 6) {
+    while ((match = mdImgRegex.exec(markdown)) !== null && images.length < 10) {
       const imgUrl = match[2];
       if (!seen.has(imgUrl) && !/\.(svg|ico)(\?|$)/i.test(imgUrl)) {
         seen.add(imgUrl);
