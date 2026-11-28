@@ -25,10 +25,10 @@ const PRESETS = [
   },
   {
     id: 'groq',
-    label: 'Groq (Free Qwen)',
+    label: 'Groq (Free & Fast)',
     baseUrl: 'https://api.groq.com/openai/v1',
-    model: 'qwen/qwen3-32b',
-    models: ['qwen/qwen3-32b', 'llama-3.3-70b-versatile'],
+    model: 'llama-3.3-70b-versatile',
+    models: ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'llama-3.1-8b-instant'],
     keyHint: 'gsk_...',
     keyUrl: 'https://console.groq.com/keys',
   },
