@@ -123,7 +123,7 @@ export async function runAgentTurn(params: {
           tools: TOOL_DEFINITIONS,
           tool_choice: 'auto',
           temperature: 0.45,
-          max_tokens: llmConfig.provider === 'groq' ? 6000 : 8192,
+          max_tokens: llmConfig.provider === 'gemini' ? 16384 : llmConfig.provider === 'openrouter' ? 8192 : 6000,
         });
         activeModel = candidate;
         return res;
@@ -201,14 +201,54 @@ export async function runAgentTurn(params: {
           break;
         }
 
-        // If model stopped empty after tool calls without rendering UI, nudge it to call render_ui!
-        if (!contentText.trim() && !didRenderUi && toolEvents.length > 0 && step < MAX_STEPS - 1) {
-          messages.push({
-            role: 'user',
-            content:
-              'You gathered the data. Now immediately call the render_ui tool with the complete, rich, interactive HTML interface.',
+        // If model stopped empty without rendering UI (e.g. Gemini MALFORMED_FUNCTION_CALL on large HTML JSON),
+        // fallback cleanly to direct ```html``` output without tool JSON escaping!
+        if (!contentText.trim() && !didRenderUi) {
+          console.warn(`[Agent Fallback] Empty response from ${activeModel}, generating direct HTML block...`);
+          const directRes = await client.chat.completions.create({
+            model: activeModel,
+            messages: [
+              ...messages,
+              {
+                role: 'user',
+                content:
+                  'Output ONLY a complete, rich, interactive HTML/Tailwind/JS interface inside a single ```html ... ``` code block (plus 1 short Ukrainian sentence above it). Do not call any tools.',
+              },
+            ],
+            temperature: 0.45,
+            max_tokens: llmConfig.provider === 'gemini' ? 16384 : 6000,
           });
-          continue;
+          const directText = directRes.choices[0]?.message?.content || '';
+          const directHtmlMatch = directText.match(/```html\s*\n([\s\S]*?)```/i);
+          if (directHtmlMatch && directHtmlMatch[1].trim().length > 80) {
+            const extractedHtml = directHtmlMatch[1].trim();
+            const snapshot = {
+              id: crypto.randomUUID(),
+              title: space.title === 'New Space' ? 'OpenBrowser App' : space.title,
+              summary: 'Інтерактивний інтерфейс згенеровано на сцені',
+              html: extractedHtml,
+              createdAt: new Date().toISOString(),
+            };
+            if (space.activeSnapshotIndex < space.snapshots.length - 1) {
+              space.snapshots = space.snapshots.slice(0, space.activeSnapshotIndex + 1);
+            }
+            space.snapshots.push(snapshot);
+            space.activeSnapshotIndex = space.snapshots.length - 1;
+            didRenderUi = true;
+            saveSpace(space);
+            await emit({
+              type: 'ui_updated',
+              snapshot,
+              activeSnapshotIndex: space.activeSnapshotIndex,
+              totalSnapshots: space.snapshots.length,
+              spaceTitle: space.title,
+            });
+            finalAssistantText =
+              directText.replace(/```html\s*\n[\s\S]*?```/i, '').trim() ||
+              'Готово! Інтерфейс згенеровано на сцені.';
+            await emit({ type: 'text_delta', content: finalAssistantText });
+            break;
+          }
         }
 
         finalAssistantText = contentText || (didRenderUi ? 'Готово! Інтерфейс оновлено.' : 'Не вдалося згенерувати відповідь, спробуй ще раз.');
