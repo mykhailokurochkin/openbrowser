@@ -82,13 +82,19 @@ export async function runAgentTurn(params: {
   let didRenderUi = false;
   let searchCallsUsed = 0;
   let activeModel = llmConfig.model;
-  const GROQ_FALLBACK_MODELS = ['qwen/qwen3.8-27b', 'openai/gpt-oss-20b', 'openai/gpt-oss-120b'];
-  const MAX_STEPS = 7;
+  const GROQ_FALLBACK_MODELS = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'];
+  const OPENROUTER_FALLBACK_MODELS = [
+    'openrouter/free',
+    'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'google/gemma-4-31b-it:free',
+    'google/gemma-4-26b-a4b-it:free',
+  ];
+  const MAX_STEPS = 6;
 
   async function createCompletionWithFallback() {
-    const candidates = llmConfig.baseUrl.includes('groq.com')
-      ? [activeModel, ...GROQ_FALLBACK_MODELS.filter((m) => m !== activeModel)]
-      : [activeModel];
+    const pool =
+      llmConfig.provider === 'openrouter' ? OPENROUTER_FALLBACK_MODELS : GROQ_FALLBACK_MODELS;
+    const candidates = [activeModel, ...pool.filter((m) => m !== activeModel)];
 
     let lastErr: unknown;
     for (const candidate of candidates) {
@@ -99,7 +105,7 @@ export async function runAgentTurn(params: {
           tools: TOOL_DEFINITIONS,
           tool_choice: 'auto',
           temperature: 0.4,
-          max_tokens: 6000,
+          max_tokens: 4096,
         });
         activeModel = candidate;
         return res;
@@ -109,11 +115,13 @@ export async function runAgentTurn(params: {
         if (
           msg.includes('429') ||
           msg.includes('413') ||
+          msg.includes('402') ||
+          msg.includes('404') ||
           msg.toLowerCase().includes('rate limit') ||
-          msg.toLowerCase().includes('too large')
+          msg.toLowerCase().includes('too large') ||
+          msg.toLowerCase().includes('provider returned error')
         ) {
-          console.warn(`[Model Fallback] ${candidate} hit ${msg.slice(0, 80)}, compacting & trying next...`);
-          // Shrink tool messages if payload was too large
+          console.warn(`[Model Fallback] ${candidate} failed (${msg.slice(0, 90)}), trying next...`);
           for (const m of messages) {
             if (m.role === 'tool' && typeof m.content === 'string' && m.content.length > 900) {
               m.content = m.content.slice(0, 900) + '\n...[trimmed]';
@@ -211,11 +219,13 @@ export async function runAgentTurn(params: {
           }
 
           const queuedEvents: StreamEvent[] = [];
+          let renderedSummary: string | undefined;
           const result = await executeTool(fnName, parsedArgs, {
             space,
             llmConfig,
             onUiUpdated: (snapshot) => {
               didRenderUi = true;
+              renderedSummary = snapshot.summary;
               saveSpace(space);
               queuedEvents.push({
                 type: 'ui_updated',
@@ -259,6 +269,10 @@ export async function runAgentTurn(params: {
           if (result.stopTurn) {
             shouldStopTurn = true;
           }
+          if (fnName === 'render_ui' && renderedSummary) {
+            finalAssistantText = `Готово! ${renderedSummary}`;
+            shouldStopTurn = true;
+          }
         } catch (err) {
           const errMsg = err instanceof Error ? err.message : String(err);
           toolEvents.push({
@@ -284,9 +298,13 @@ export async function runAgentTurn(params: {
         }
       }
 
-      if (shouldStopTurn && clarifyingQuestion) {
-        finalAssistantText = clarifyingQuestion.question;
-        await emit({ type: 'text_delta', content: finalAssistantText });
+      if (shouldStopTurn) {
+        if (clarifyingQuestion) {
+          finalAssistantText = clarifyingQuestion.question;
+        }
+        if (finalAssistantText) {
+          await emit({ type: 'text_delta', content: finalAssistantText });
+        }
         break;
       }
     }

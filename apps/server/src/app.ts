@@ -14,7 +14,7 @@ import {
   writeMemory,
 } from './store.js';
 import { runAgentTurn } from './agent.js';
-import type { LlmConfig } from './types.js';
+import type { LlmConfig, ProviderId } from './types.js';
 
 if (!process.env.VERCEL) {
   dotenv.config({ path: path.resolve(process.cwd(), '..', '..', '.env') });
@@ -31,21 +31,41 @@ app.use(
   })
 );
 
-function getDefaultLlmConfig(): LlmConfig {
+const PROVIDER_DEFAULTS: Record<ProviderId, { baseUrl: string; model: string }> = {
+  groq: {
+    baseUrl: 'https://api.groq.com/openai/v1',
+    model: 'openai/gpt-oss-20b',
+  },
+  openrouter: {
+    baseUrl: 'https://openrouter.ai/api/v1',
+    model: 'openrouter/free',
+  },
+};
+
+function resolveLlmConfig(providerInput?: string): LlmConfig {
+  const provider: ProviderId = providerInput === 'openrouter' ? 'openrouter' : 'groq';
+  const groqApiKey = process.env.GROQ_API_KEY || process.env.LLM_API_KEY || '';
+  const openrouterApiKey = process.env.OPENROUTER_API_KEY || '';
+
   return {
-    baseUrl: process.env.LLM_BASE_URL || 'https://api.groq.com/openai/v1',
-    apiKey: process.env.LLM_API_KEY || '',
-    model: process.env.LLM_MODEL || 'qwen/qwen3.8-27b',
+    provider,
+    baseUrl: PROVIDER_DEFAULTS[provider].baseUrl,
+    model: PROVIDER_DEFAULTS[provider].model,
+    apiKey: provider === 'openrouter' ? openrouterApiKey : groqApiKey,
+    groqApiKey,
+    openrouterApiKey,
   };
 }
 
 app.get('/api/health', (c) => {
-  const def = getDefaultLlmConfig();
+  const groqReady = Boolean(process.env.GROQ_API_KEY || process.env.LLM_API_KEY);
+  const openrouterReady = Boolean(process.env.OPENROUTER_API_KEY);
   return c.json({
     ok: true,
-    hasDefaultKey: Boolean(def.apiKey),
-    defaultBaseUrl: def.baseUrl,
-    defaultModel: def.model,
+    providers: {
+      groq: { ready: groqReady, model: PROVIDER_DEFAULTS.groq.model },
+      openrouter: { ready: openrouterReady, model: PROVIDER_DEFAULTS.openrouter.model },
+    },
   });
 });
 
@@ -107,13 +127,7 @@ app.post('/api/spaces/:id/chat', async (c) => {
     return c.json({ error: 'Message is required' }, 400);
   }
 
-  const def = getDefaultLlmConfig();
-  const override = body.llmConfig as Partial<LlmConfig> | undefined;
-  const llmConfig: LlmConfig = {
-    baseUrl: override?.baseUrl?.trim() || def.baseUrl,
-    apiKey: override?.apiKey?.trim() || def.apiKey,
-    model: override?.model?.trim() || def.model,
-  };
+  const llmConfig = resolveLlmConfig(typeof body.provider === 'string' ? body.provider : 'groq');
 
   return streamSSE(c, async (stream) => {
     await runAgentTurn({

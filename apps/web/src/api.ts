@@ -1,4 +1,4 @@
-import type { HealthInfo, LlmConfig, Skill, Space, StreamEvent } from './types';
+import type { HealthInfo, ProviderId, Skill, Space, StreamEvent } from './types';
 
 export async function fetchHealth(): Promise<HealthInfo> {
   const res = await fetch('/api/health');
@@ -52,7 +52,7 @@ export async function saveMemory(content: string): Promise<void> {
 export async function streamChat(params: {
   spaceId: string;
   message: string;
-  llmConfig?: Partial<LlmConfig>;
+  provider: ProviderId;
   onEvent: (event: StreamEvent) => void;
   signal?: AbortSignal;
 }): Promise<void> {
@@ -61,7 +61,7 @@ export async function streamChat(params: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       message: params.message,
-      llmConfig: params.llmConfig,
+      provider: params.provider,
     }),
     signal: params.signal,
   });

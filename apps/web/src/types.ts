@@ -39,11 +39,7 @@ export interface Space {
   updatedAt: string;
 }
 
-export interface LlmConfig {
-  baseUrl: string;
-  apiKey: string;
-  model: string;
-}
+export type ProviderId = 'groq' | 'openrouter';
 
 export interface Skill {
   slug: string;
@@ -54,9 +50,10 @@ export interface Skill {
 
 export interface HealthInfo {
   ok: boolean;
-  hasDefaultKey: boolean;
-  defaultBaseUrl: string;
-  defaultModel: string;
+  providers: {
+    groq: { ready: boolean; model: string };
+    openrouter: { ready: boolean; model: string };
+  };
 }
 
 export type StreamEvent =

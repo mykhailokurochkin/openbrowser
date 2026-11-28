@@ -232,10 +232,11 @@ async function searchWeb(
   query: string,
   llmConfig?: LlmConfig
 ): Promise<{ results: SearchResultItem[] }> {
-  // Primary: Groq native server-side browser_search (real live web results, zero bot-blocks!)
-  if (llmConfig?.apiKey && llmConfig.baseUrl.includes('groq.com')) {
+  // Primary: Groq native server-side browser_search (works even if chat provider is OpenRouter, as long as server has GROQ_API_KEY!)
+  const groqKey = llmConfig?.groqApiKey || (llmConfig?.provider === 'groq' ? llmConfig.apiKey : '');
+  if (groqKey) {
     try {
-      const groqResults = await searchWithGroqBrowser(query, llmConfig.apiKey);
+      const groqResults = await searchWithGroqBrowser(query, groqKey);
       if (groqResults.length > 0) {
         return { results: groqResults };
       }
