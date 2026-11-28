@@ -1,0 +1,60 @@
+export interface ToolEvent {
+  id: string;
+  name: string;
+  args?: Record<string, unknown>;
+  status: 'running' | 'done' | 'error';
+  summary?: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  toolEvents?: ToolEvent[];
+  createdAt: string;
+}
+
+export interface UiSnapshot {
+  id: string;
+  title: string;
+  html: string;
+  summary: string;
+  createdAt: string;
+}
+
+export interface Space {
+  id: string;
+  title: string;
+  messages: ChatMessage[];
+  snapshots: UiSnapshot[];
+  activeSnapshotIndex: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LlmConfig {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
+export interface Skill {
+  slug: string;
+  name: string;
+  description: string;
+  content: string;
+}
+
+export type StreamEvent =
+  | { type: 'tool_start'; id: string; name: string; args?: Record<string, unknown> }
+  | { type: 'tool_end'; id: string; name: string; status: 'done' | 'error'; summary: string }
+  | {
+      type: 'ui_updated';
+      snapshot: UiSnapshot;
+      activeSnapshotIndex: number;
+      totalSnapshots: number;
+      spaceTitle: string;
+    }
+  | { type: 'text_delta'; content: string }
+  | { type: 'done'; message: ChatMessage }
+  | { type: 'error'; message: string };
